@@ -1,0 +1,53 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+**/local.properties
+**/key.properties
+**/google-services.json
+**/*.jks
+**/*.keystore
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+
+# Java and Maven
+**/target/
+**/*.class
+
+# Flutter and Android
+**/build/
+**/.dart_tool/
+**/.gradle/
+**/.kotlin/
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+**/*.apk
+**/*.aab
+
+# IDE and operating system files
+**/.idea/
+**/.vscode/
+Thumbs.db
+.DS_Store
+
+# Backup files
+*.bak
+*.bak.*
+*.backup
+*.old
+**/backups/
+*.zip
+
+# Private data and runtime files
+**/uploads/
+**/storage/
+**/logs/
+**/dumps/
+*.log
+*.db
+*.sqlite
+*.sqlite3
+*dump*.sql
+*backup*.sql
