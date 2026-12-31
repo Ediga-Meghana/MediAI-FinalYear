@@ -4,19 +4,77 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
+final _medicineStrengthPattern = RegExp(
+  r'\b\d+(?:\.\d+)?\s*(?:mg|mcg|[µμ]g|ug|g|iu)\b'
+  r'(?:\s*/\s*(?:\d+(?:\.\d+)?\s*)?ml\b)?',
+  caseSensitive: false,
+);
+
+enum MedicineOcrResult { unreadable, unrelated, partial, extracted }
+
+final _medicineCuePattern = RegExp(
+  r'\b(?:rx|prescription|medicine|medication|drug|dosage|dose|composition|directions|tablets?|tabs?|capsules?|caps?|syrup|suspension|solution|drops?|injection|injectable|ointment|cream|gel|inhaler|patch)\b',
+  caseSensitive: false,
+);
+
+bool _hasNamedStrengthLine(String text) {
+  for (final line in text.split('\n')) {
+    if (!_medicineStrengthPattern.hasMatch(line)) continue;
+    final candidate = line
+        .replaceAll(_medicineStrengthPattern, ' ')
+        .replaceAll(
+            RegExp(
+                r'\b(?:rx|prescription|medicine|medication|drug|tablet|tablets|tab|tabs|capsule|capsules|cap|caps|syrup|oral|take|each|daily|once|twice|three|morning|night)\b',
+                caseSensitive: false),
+            ' ')
+        .replaceAll(RegExp(r'[^A-Za-z]+'), ' ')
+        .trim();
+    final words = candidate
+        .split(RegExp(r'\s+'))
+        .where((word) => word.length >= 3)
+        .toList();
+    if (words.isNotEmpty && words.length <= 2) return true;
+  }
+  return false;
+}
+
+/// Conservatively accepts OCR text only when medicine units appear with
+/// prescription or pharmaceutical-form evidence.
+bool hasCredibleMedicineText(String text) {
+  final hasStrength = _medicineStrengthPattern.hasMatch(text);
+  final hasCue = _medicineCuePattern.hasMatch(text);
+  return hasStrength && hasCue ||
+      hasCue &&
+          RegExp(r'\b(?:take|once|twice|daily|morning|evening)\b',
+                  caseSensitive: false)
+              .hasMatch(text);
+}
+
+MedicineOcrResult classifyMedicineOcrText(String text) {
+  final words = RegExp(r'[A-Za-z]{2,}').allMatches(text).length;
+  if (text.trim().isEmpty || words == 0) return MedicineOcrResult.unreadable;
+
+  final hasStrength = _medicineStrengthPattern.hasMatch(text);
+  final hasCue = _medicineCuePattern.hasMatch(text);
+  final hasNamedStrength = _hasNamedStrengthLine(text);
+  final credible = hasCredibleMedicineText(text);
+  if (credible && hasStrength && hasNamedStrength) {
+    return MedicineOcrResult.extracted;
+  }
+  if (hasStrength || hasCue || hasNamedStrength) {
+    return MedicineOcrResult.partial;
+  }
+  return MedicineOcrResult.unrelated;
+}
+
 class MedicineScannerPage extends StatefulWidget {
   const MedicineScannerPage({super.key});
 
   @override
-  State<MedicineScannerPage> createState() =>
-      _MedicineScannerPageState();
+  State<MedicineScannerPage> createState() => _MedicineScannerPageState();
 }
 
-class _MedicineScannerPageState
-    extends State<MedicineScannerPage> {
-
-  static const teal = Color(0xFF087F84);
-
+class _MedicineScannerPageState extends State<MedicineScannerPage> {
   final picker = ImagePicker();
 
   final name = TextEditingController();
@@ -26,6 +84,7 @@ class _MedicineScannerPageState
   File? selectedImage;
 
   String? error;
+  MedicineOcrResult? scanResult;
 
   bool busy = false;
   bool reviewed = false;
@@ -41,7 +100,6 @@ class _MedicineScannerPageState
 
   @override
   void dispose() {
-
     name.dispose();
     strength.dispose();
     extracted.dispose();
@@ -52,8 +110,24 @@ class _MedicineScannerPageState
   // ================= EXTRACT POSSIBLE DETAILS =================
 
   void analyzeText({bool autoFill = false}) {
-
     final text = extracted.text;
+
+    final classification = classifyMedicineOcrText(text);
+    if (classification == MedicineOcrResult.unreadable ||
+        classification == MedicineOcrResult.unrelated) {
+      setState(() {
+        scanResult = classification;
+        names = [];
+        strengths = [];
+        name.clear();
+        strength.clear();
+        reviewed = false;
+        error = classification == MedicineOcrResult.unreadable
+            ? 'Prescription text could not be read clearly. Retake the photo or enter medicine details manually.'
+            : 'No medicine detected in this image. Choose a prescription image or enter medicine details manually.';
+      });
+      return;
+    }
 
     final lines = text
         .split('\n')
@@ -61,35 +135,55 @@ class _MedicineScannerPageState
         .where((line) => line.isNotEmpty)
         .toList();
 
-    final detectedStrengths = strengthPattern
-        .allMatches(text)
-        .map((match) => match.group(0)!.trim())
-        .toSet()
-        .toList();
+    final detectedStrengths = {
+      ..._medicineStrengthPattern
+          .allMatches(text)
+          .map((match) => match.group(0)!.trim()),
+      ...strengthPattern
+          .allMatches(text)
+          .map((match) => match.group(0)!.trim()),
+    }.toList();
 
     final detectedNames = <String>[];
 
-    final sameLineCandidates = <String>[];
-
     for (final line in lines) {
-
       final cleaned = line
+          .replaceAll(_medicineStrengthPattern, '')
           .replaceAll(strengthPattern, '')
           .replaceAll(RegExp(r'\s+'), ' ')
           .trim();
 
-      if (RegExp(r'[A-Za-z]{3,}').hasMatch(cleaned)) {
-
-        detectedNames.add(cleaned);
-
-        if (strengthPattern.hasMatch(line)) {
-          sameLineCandidates.add(line);
+      if (_medicineStrengthPattern.hasMatch(line) ||
+          strengthPattern.hasMatch(line)) {
+        final possibleName = cleaned
+            .replaceAll(
+                RegExp(
+                    r'\b(?:tablet|tablets|tab|tabs|capsule|capsules|cap|caps|syrup|oral|take|each|daily|once|twice|three|morning|night)\b',
+                    caseSensitive: false),
+                ' ')
+            .replaceAll(RegExp(r'\s+'), ' ')
+            .replaceFirst(
+                RegExp(
+                    r'^(?:rx|prescription|medicine|medication|drug)\s*[:\-]\s*',
+                    caseSensitive: false),
+                '')
+            .trim();
+        if (RegExp(r'[A-Za-z]{3,}').hasMatch(possibleName) &&
+            !RegExp(r'^(?:take|each|daily|once|twice|three|morning|night)$',
+                    caseSensitive: false)
+                .hasMatch(possibleName)) {
+          detectedNames.add(possibleName);
         }
       }
     }
 
-    setState(() {
+    detectedNames.addAll(RegExp(
+      r'\b(?:medicine|medication|drug)\s*[:\-]\s*([A-Za-z][A-Za-z0-9 +()/\-]{1,79})',
+      caseSensitive: false,
+    ).allMatches(text).map((match) => match.group(1)!.trim()));
 
+    setState(() {
+      scanResult = classification;
       names = detectedNames.toSet().toList();
 
       strengths = detectedStrengths;
@@ -97,71 +191,54 @@ class _MedicineScannerPageState
       reviewed = false;
 
       if (autoFill) {
-
         name.clear();
         strength.clear();
 
-        // Only suggest matching details if one clear
-        // candidate has a single strength.
-
-        final uniqueCandidates =
-            sameLineCandidates.toSet().toList();
-
-        if (uniqueCandidates.length == 1) {
-
-          final line = uniqueCandidates.first;
-
-          final matches =
-              strengthPattern.allMatches(line).toList();
-
-          if (matches.length == 1) {
-
-            name.text = line
-                .replaceAll(strengthPattern, '')
-                .trim();
-
-            strength.text =
-                matches.first.group(0)!;
-          }
+        // Prefill only when OCR found one unambiguous candidate and strength.
+        if (classification == MedicineOcrResult.extracted &&
+            detectedNames.toSet().length == 1 &&
+            detectedStrengths.length == 1) {
+          name.text = detectedNames.single;
+          strength.text = detectedStrengths.single;
         }
       }
 
-      error = text.trim().isEmpty
-          ? 'No readable text found. '
-            'Try a clearer photo or enter manually.'
-          : null;
+      if (classification == MedicineOcrResult.partial) {
+        error =
+            'Partially recognized prescription. Review the OCR text and correct only details you can verify.';
+      } else if (detectedNames.isEmpty || detectedStrengths.isEmpty) {
+        error =
+            'Prescription text could not be read clearly. Retake the photo or enter medicine details manually.';
+      } else {
+        error = null;
+      }
     });
   }
 
   // ================= IMAGE SCANNING =================
 
   Future<void> scan(ImageSource source) async {
-
     if (busy) return;
 
     setState(() {
       busy = true;
       error = null;
+      scanResult = null;
     });
 
     TextRecognizer? recognizer;
 
     try {
-
       final image = await picker.pickImage(
-
         source: source,
-
         maxWidth: 3200,
         maxHeight: 3200,
-
         imageQuality: 100,
       );
 
       if (image == null || !mounted) return;
 
       setState(() {
-
         selectedImage = File(image.path);
 
         extracted.clear();
@@ -174,35 +251,29 @@ class _MedicineScannerPageState
         reviewed = false;
       });
 
-      final input =
-          InputImage.fromFilePath(image.path);
+      final input = InputImage.fromFilePath(image.path);
 
       recognizer = TextRecognizer(
         script: TextRecognitionScript.latin,
       );
 
-      final result =
-          await recognizer.processImage(input);
+      final result = await recognizer.processImage(input);
 
       if (!mounted) return;
 
       extracted.text = result.text.trim();
 
       analyzeText(autoFill: true);
-
     } catch (e) {
-
       if (mounted) {
-
         setState(() {
-          error = 'Unable to read image: $e';
+          scanResult = MedicineOcrResult.unreadable;
+          error =
+              'Prescription text could not be read clearly. Retake the photo or enter medicine details manually.';
         });
       }
-
     } finally {
-
       if (recognizer != null) {
-
         try {
           await recognizer.close();
         } catch (_) {}
@@ -217,27 +288,21 @@ class _MedicineScannerPageState
   // ================= RETURN MEDICINE DETAILS =================
 
   void useDetails() {
-
     if (!reviewed || busy) return;
 
-    if (name.text.trim().isEmpty ||
-        strength.text.trim().isEmpty) {
-
+    if (name.text.trim().isEmpty || strength.text.trim().isEmpty) {
       setState(() {
-        error =
-            'Enter the confirmed medicine name '
+        error = 'Enter the confirmed medicine name '
             'and strength.';
       });
 
       return;
     }
 
-    final result =
-        '${name.text.trim()} '
+    final result = '${name.text.trim()} '
         '${strength.text.trim()}';
 
     if (result.length > 120) {
-
       setState(() {
         error = 'Medicine name is too long.';
       });
@@ -252,25 +317,19 @@ class _MedicineScannerPageState
 
   @override
   Widget build(BuildContext context) {
-
     return Scaffold(
-
       appBar: AppBar(
         title: const Text('Scan medicine'),
       ),
-
       body: ListView(
-
         padding: const EdgeInsets.all(20),
-
         children: [
-
-          const Text(
+          Text(
             'Medicine & Prescription Scanner',
             style: TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.bold,
-              color: teal,
+              color: Theme.of(context).colorScheme.primary,
             ),
           ),
 
@@ -286,48 +345,29 @@ class _MedicineScannerPageState
           // ================= IMAGE PREVIEW =================
 
           Container(
-
             height: 250,
-
             decoration: BoxDecoration(
-
-              color: const Color(0xFFEAF5F5),
-
-              borderRadius:
-                  BorderRadius.circular(20),
+              color: Theme.of(context).colorScheme.secondaryContainer,
+              borderRadius: BorderRadius.circular(20),
             ),
-
             clipBehavior: Clip.antiAlias,
-
             child: selectedImage == null
-
-                ? const Column(
-
-                    mainAxisAlignment:
-                        MainAxisAlignment.center,
-
+                ? Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-
                       Icon(
                         Icons.document_scanner_outlined,
                         size: 75,
-                        color: teal,
+                        color: Theme.of(context).colorScheme.primary,
                       ),
-
-                      SizedBox(height: 10),
-
+                      const SizedBox(height: 10),
                       Text('Capture medicine or prescription'),
                     ],
                   )
-
                 : InteractiveViewer(
-
                     child: Image.file(
-
                       selectedImage!,
-
                       fit: BoxFit.contain,
-
                       cacheWidth: 1600,
                     ),
                   ),
@@ -338,37 +378,26 @@ class _MedicineScannerPageState
           // ================= CAMERA =================
 
           FilledButton.icon(
-
-            onPressed: busy
-                ? null
-                : () => scan(ImageSource.camera),
-
+            onPressed: busy ? null : () => scan(ImageSource.camera),
             icon: const Icon(Icons.camera_alt),
-
-            label: const Text('Capture photo'),
+            label:
+                Text(selectedImage == null ? 'Capture photo' : 'Retake photo'),
           ),
 
           // ================= GALLERY =================
 
           OutlinedButton.icon(
-
-            onPressed: busy
-                ? null
-                : () => scan(ImageSource.gallery),
-
+            onPressed: busy ? null : () => scan(ImageSource.gallery),
             icon: const Icon(Icons.photo_library),
-
-            label: const Text('Choose from gallery'),
+            label: Text(selectedImage == null
+                ? 'Choose from gallery'
+                : 'Choose another image'),
           ),
 
           if (busy) ...[
-
             const SizedBox(height: 12),
-
             const LinearProgressIndicator(),
-
             const SizedBox(height: 8),
-
             const Text(
               'Reading prescription...',
               textAlign: TextAlign.center,
@@ -376,23 +405,29 @@ class _MedicineScannerPageState
           ],
 
           if (error != null)
-
             Padding(
-
               padding: const EdgeInsets.all(12),
-
               child: Text(
-
                 error!,
-
                 style: const TextStyle(
                   color: Colors.red,
                 ),
               ),
             ),
 
-          if (selectedImage != null && !busy) ...[
+          if (scanResult == MedicineOcrResult.extracted && error == null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: Text(
+                'Medicine text recognized. Review every detail against the original before continuing.',
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
 
+          if (selectedImage != null && !busy) ...[
             const SizedBox(height: 20),
 
             // ================= EDITABLE OCR TEXT =================
@@ -408,15 +443,13 @@ class _MedicineScannerPageState
             const SizedBox(height: 8),
 
             TextField(
-
               controller: extracted,
-
               minLines: 3,
               maxLines: 8,
-
               onChanged: (_) {
-
                 setState(() {
+                  scanResult = null;
+                  error = null;
                   reviewed = false;
                   names = [];
                   strengths = [];
@@ -424,57 +457,38 @@ class _MedicineScannerPageState
                   strength.clear();
                 });
               },
-
               decoration: const InputDecoration(
-
-                hintText:
-                    'Correct unclear text only '
+                hintText: 'Correct unclear text only '
                     'when you can verify it.',
-
                 border: OutlineInputBorder(),
               ),
             ),
 
             OutlinedButton.icon(
-
-              onPressed: () =>
-                  analyzeText(autoFill: true),
-
+              onPressed: () => analyzeText(autoFill: true),
               icon: const Icon(Icons.refresh),
-
               label: const Text('Analyze corrected text'),
             ),
 
             // ================= SELECT MEDICINE NAME =================
 
             if (names.isNotEmpty) ...[
-
               const SizedBox(height: 18),
-
               const Text(
                 'Select possible medicine name',
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                 ),
               ),
-
               const SizedBox(height: 8),
-
               Wrap(
-
                 spacing: 8,
                 runSpacing: 8,
-
                 children: [
-
                   for (final item in names)
-
                     ActionChip(
-
                       label: Text(item),
-
                       onPressed: () {
-
                         setState(() {
                           name.text = item;
                           strength.clear();
@@ -489,33 +503,22 @@ class _MedicineScannerPageState
             // ================= SELECT STRENGTH =================
 
             if (strengths.isNotEmpty) ...[
-
               const SizedBox(height: 18),
-
               const Text(
                 'Select matching strength',
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                 ),
               ),
-
               const SizedBox(height: 8),
-
               Wrap(
-
                 spacing: 8,
                 runSpacing: 8,
-
                 children: [
-
                   for (final item in strengths)
-
                     ActionChip(
-
                       label: Text(item),
-
                       onPressed: () {
-
                         setState(() {
                           strength.text = item;
                           reviewed = false;
@@ -541,24 +544,16 @@ class _MedicineScannerPageState
             // ================= MEDICINE NAME =================
 
             TextField(
-
               controller: name,
-
               maxLength: 120,
-
               onChanged: (_) {
-
                 setState(() => reviewed = false);
               },
-
               decoration: const InputDecoration(
-
                 labelText: 'Medicine name',
-
                 prefixIcon: Icon(
                   Icons.medication_outlined,
                 ),
-
                 border: OutlineInputBorder(),
               ),
             ),
@@ -568,43 +563,29 @@ class _MedicineScannerPageState
             // ================= STRENGTH =================
 
             TextField(
-
               controller: strength,
-
               maxLength: 60,
-
               onChanged: (_) {
-
                 setState(() => reviewed = false);
               },
-
               decoration: const InputDecoration(
-
                 labelText: 'Medicine strength',
-
                 prefixIcon: Icon(
                   Icons.science_outlined,
                 ),
-
                 border: OutlineInputBorder(),
               ),
             ),
 
             CheckboxListTile(
-
-              controlAffinity:
-                  ListTileControlAffinity.leading,
-
+              controlAffinity: ListTileControlAffinity.leading,
               value: reviewed,
-
               title: const Text(
                 'I verified the medicine name and '
                 'strength against the original '
                 'prescription or packaging.',
               ),
-
               onChanged: (value) {
-
                 setState(() {
                   reviewed = value ?? false;
                 });
@@ -612,19 +593,13 @@ class _MedicineScannerPageState
             ),
 
             FilledButton.icon(
-
-              onPressed:
-                  reviewed ? useDetails : null,
-
+              onPressed: reviewed ? useDetails : null,
               icon: const Icon(Icons.check_circle),
-
               label: const Text('Use medicine details'),
             ),
 
             TextButton(
-
               onPressed: () => Navigator.pop(context),
-
               child: const Text('Enter manually instead'),
             ),
           ],

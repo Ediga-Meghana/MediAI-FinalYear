@@ -8,6 +8,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.Clock;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
@@ -59,6 +60,9 @@ public class Api {
     private final JdbcTemplate db;
     private final PasswordEncoder passwords;
     private final JwtEncoder encoder;
+    private final Clock doseClock;
+    private final RequestLimits limits;
+    private final String dummyPasswordHash;
 
     private static final ZoneId ZONE =
             ZoneId.of("Asia/Kolkata");
@@ -72,11 +76,15 @@ public class Api {
     public Api(
             JdbcTemplate db,
             PasswordEncoder passwords,
-            JwtEncoder encoder) {
+            JwtEncoder encoder,
+            Clock doseClock, RequestLimits limits) {
 
         this.db = db;
         this.passwords = passwords;
         this.encoder = encoder;
+        this.doseClock = doseClock.withZone(ZONE);
+        this.limits = limits;
+        this.dummyPasswordHash = passwords.encode(java.util.UUID.randomUUID().toString());
     }
 
     // ================= API RECORD TYPES =================
@@ -128,12 +136,24 @@ public class Api {
         return UUID.randomUUID().toString();
     }
 
+    private static LocalDate localDate(Object value) {
+        if (value instanceof LocalDate date) return date;
+        if (value instanceof java.sql.Date date) return date.toLocalDate();
+        return LocalDate.parse(value.toString());
+    }
+
+    private static LocalTime localTime(Object value) {
+        if (value instanceof LocalTime time) return time;
+        if (value instanceof java.sql.Time time) return time.toLocalTime();
+        return LocalTime.parse(value.toString());
+    }
+
     private static String email(String s) {
         return s.trim().toLowerCase(Locale.ROOT);
     }
 
-    private static LocalDate today() {
-        return LocalDate.now(ZONE);
+    private LocalDate today() {
+        return LocalDate.now(doseClock);
     }
 
     private static ResponseStatusException error(
@@ -266,7 +286,10 @@ public class Api {
 
     @PostMapping("/auth/login")
     public Session login(
-            @Valid @RequestBody Login r) {
+            @Valid @RequestBody Login r, jakarta.servlet.http.HttpServletRequest request) {
+
+        limits.check("login-ip:" + hash(request.getRemoteAddr()), 60);
+        limits.check("login-user:" + hash(email(r.email())), 10);
 
         if (r.password().getBytes(StandardCharsets.UTF_8).length > 72) {
             throw error(
@@ -282,10 +305,8 @@ public class Api {
                 """,
                 email(r.email()));
 
-        if (rows.isEmpty()
-                || !passwords.matches(
-                        r.password(),
-                        (String) rows.get(0).get("password_hash"))) {
+        String encoded = rows.isEmpty() ? dummyPasswordHash : (String) rows.get(0).get("password_hash");
+        if (!passwords.matches(r.password(), encoded) || rows.isEmpty()) {
 
             throw error(
                     HttpStatus.UNAUTHORIZED,
@@ -354,17 +375,27 @@ public class Api {
                 m.instructions().trim(),
                 today());
 
+        db.update(
+                """
+                INSERT INTO medication_detail_versions
+                    (id, medication_id, name, dose_label, instructions, effective_from)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                id(), mid, m.name().trim(), m.doseLabel().trim(),
+                m.instructions().trim(), today());
+
         for (LocalTime t : times) {
 
             db.update(
                     """
                     INSERT INTO medication_schedules
-                    (id,medication_id,scheduled_time)
-                    VALUES(?,?,?)
+                    (id,medication_id,scheduled_time,effective_from)
+                    VALUES(?,?,?,?)
                     """,
                     id(),
                     mid,
-                    t);
+                    t,
+                    today());
         }
 
         ActivityAuditApi.record(
@@ -388,10 +419,11 @@ public class Api {
                 """
                 SELECT m.id,m.name,m.dose_label,
                        m.instructions,m.active,
-                       s.id,s.scheduled_time
+                       s.id,s.scheduled_time,s.effective_from
                 FROM medications m
                 JOIN medication_schedules s
                     ON s.medication_id=m.id
+                   AND s.effective_until IS NULL
                 WHERE m.patient_id=?
                 ORDER BY m.name,s.scheduled_time
                 """,
@@ -403,8 +435,119 @@ public class Api {
                         "active", r.getBoolean(5),
                         "scheduleId", r.getString(6),
                         "time", r.getObject(
-                                7, LocalTime.class).toString()),
+                                7, LocalTime.class).toString(),
+                        "effectiveFrom", r.getObject(
+                                8, LocalDate.class).toString()),
                 u.id());
+    }
+
+    // ================= EDIT MEDICATION =================
+
+    @PutMapping("/medications/{mid}")
+    @Transactional
+    public Map<String, String> updateMedication(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable String mid,
+            @Valid @RequestBody Medicine medicine) {
+
+        User patient = require(jwt, "PATIENT");
+        List<Map<String, Object>> owned = db.queryForList(
+                "SELECT id FROM medications WHERE id=? AND patient_id=? AND active=TRUE FOR UPDATE",
+                mid, patient.id());
+        if (owned.isEmpty()) {
+            throw error(HttpStatus.NOT_FOUND, "Medication not found");
+        }
+
+        Set<LocalTime> times = new LinkedHashSet<>();
+        for (LocalTime time : medicine.times()) {
+            if (time.getSecond() != 0 || time.getNano() != 0) {
+                throw error(HttpStatus.BAD_REQUEST, "Use whole minutes");
+            }
+            if (!times.add(time)) {
+                throw error(HttpStatus.BAD_REQUEST, "Duplicate schedule time");
+            }
+        }
+
+        LocalDate effectiveDate = today().plusDays(1);
+        List<Map<String, Object>> currentRows = db.queryForList(
+                """
+                SELECT id, scheduled_time, effective_from
+                FROM medication_schedules
+                WHERE medication_id=? AND effective_until IS NULL
+                FOR UPDATE
+                """, mid);
+        Map<LocalTime, String> existing = new LinkedHashMap<>();
+        for (Map<String, Object> row : currentRows) {
+            LocalTime time = localTime(row.get("scheduled_time"));
+            existing.put(time, row.get("id").toString());
+        }
+
+        // Changes made today begin tomorrow. Today's dose slots and any queued
+        // offline confirmation remain attached to their original schedule IDs.
+        LocalDate versionDate = effectiveDate;
+        List<Map<String, Object>> latestVersion = db.queryForList(
+                """
+                SELECT id, effective_from
+                FROM medication_detail_versions
+                WHERE medication_id=? AND effective_until IS NULL
+                ORDER BY effective_from DESC
+                FOR UPDATE
+                """, mid);
+        if (latestVersion.isEmpty()) {
+            throw error(HttpStatus.CONFLICT, "Medication history is unavailable");
+        }
+        String versionId = latestVersion.get(0).get("id").toString();
+        LocalDate latestFrom = localDate(latestVersion.get(0).get("effective_from"));
+        if (!latestFrom.isBefore(versionDate)) {
+            db.update(
+                    """
+                    UPDATE medication_detail_versions
+                    SET name=?, dose_label=?, instructions=?
+                    WHERE id=? AND medication_id=?
+                    """,
+                    medicine.name().trim(), medicine.doseLabel().trim(),
+                    medicine.instructions().trim(), versionId, mid);
+        } else {
+            db.update(
+                    "UPDATE medication_detail_versions SET effective_until=? WHERE id=?",
+                    versionDate, versionId);
+            db.update(
+                    """
+                    INSERT INTO medication_detail_versions
+                        (id, medication_id, name, dose_label, instructions, effective_from)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    id(), mid, medicine.name().trim(), medicine.doseLabel().trim(),
+                    medicine.instructions().trim(), versionDate);
+        }
+
+        db.update(
+                "UPDATE medications SET name=?, dose_label=?, instructions=? WHERE id=? AND patient_id=?",
+                medicine.name().trim(), medicine.doseLabel().trim(),
+                medicine.instructions().trim(), mid, patient.id());
+
+        for (var entry : existing.entrySet()) {
+            if (!times.contains(entry.getKey())) {
+                db.update(
+                        "UPDATE medication_schedules SET effective_until=? WHERE id=? AND effective_until IS NULL",
+                        versionDate, entry.getValue());
+            }
+        }
+        for (LocalTime time : times) {
+            if (!existing.containsKey(time)) {
+                db.update(
+                        """
+                        INSERT INTO medication_schedules
+                            (id, medication_id, scheduled_time, effective_from)
+                        VALUES (?, ?, ?, ?)
+                        """,
+                        id(), mid, time, versionDate);
+            }
+        }
+
+        ActivityAuditApi.record(db, patient.id(),
+                ActivityAuditApi.Event.MEDICATION_UPDATED);
+        return Map.of("id", mid, "effectiveFrom", versionDate.toString());
     }
 
     // ================= ARCHIVE MEDICATION =================
@@ -421,9 +564,10 @@ public class Api {
         int changed = db.update(
                 """
                 UPDATE medications
-                SET active=FALSE
+                SET active=FALSE, archived_on=?
                 WHERE id=? AND patient_id=? AND active=TRUE
                 """,
+                today(),
                 mid,
                 u.id());
 
@@ -481,20 +625,26 @@ public class Api {
             LocalDate date) {
 
         ZonedDateTime currentTime =
-                ZonedDateTime.now(ZONE);
+                ZonedDateTime.now(doseClock);
 
         return db.query(
                 """
-                SELECT m.name,
-                       m.dose_label,
-                       m.instructions,
+                SELECT v.name,
+                       v.dose_label,
+                       v.instructions,
                        s.id,
                        s.scheduled_time,
                        d.status,
                        d.recorded_at
                 FROM medications m
+                JOIN medication_detail_versions v
+                    ON v.medication_id=m.id
+                    AND v.effective_from<=?
+                    AND (v.effective_until IS NULL OR v.effective_until>?)
                 JOIN medication_schedules s
                     ON s.medication_id=m.id
+                    AND s.effective_from<=?
+                    AND (s.effective_until IS NULL OR s.effective_until>?)
                 LEFT JOIN dose_logs d
                     ON d.schedule_id=s.id
                     AND d.dose_date=?
@@ -546,6 +696,10 @@ public class Api {
                     return row;
                 },
                 date,
+                date,
+                date,
+                date,
+                date,
                 patient,
                 date);
     }
@@ -594,12 +748,18 @@ public Map<String, String> record(
                 ON s.medication_id = m.id
             WHERE s.id = ?
                 AND m.patient_id = ?
-                AND m.active = TRUE
+                AND (m.active = TRUE OR (? = TRUE AND m.archived_on = ?))
                 AND m.created_on <= ?
+                AND s.effective_from <= ?
+                AND (s.effective_until IS NULL OR s.effective_until > ?)
             FOR UPDATE
             """,
             sid,
             u.id(),
+            offlineSync,
+            d.date(),
+            d.date(),
+            d.date(),
             d.date());
 
     if (owned.isEmpty()) {
@@ -996,6 +1156,7 @@ private void recordDoseInventoryMovement(
 
         User u = require(jwt, "PATIENT");
 
+        limits.check("invite:" + u.id(), 5);
         byte[] bytes = new byte[24];
 
         RANDOM.nextBytes(bytes);
@@ -1039,6 +1200,7 @@ private void recordDoseInventoryMovement(
 
         User u = require(jwt, "CAREGIVER");
 
+        limits.check("claim:" + u.id(), 10);
         String codeHash = hash(c.code().trim());
 
         List<String> patients = db.query(
@@ -1197,8 +1359,8 @@ public Map<String, Object> medicationHistory(
     List<Map<String, Object>> records = db.query(
             """
             SELECT d.dose_date,
-                   m.name,
-                   m.dose_label,
+                   v.name,
+                   v.dose_label,
                    s.scheduled_time,
                    d.status,
                    d.recorded_at,
@@ -1208,6 +1370,10 @@ public Map<String, Object> medicationHistory(
                 ON s.id=d.schedule_id
             JOIN medications m
                 ON m.id=s.medication_id
+            JOIN medication_detail_versions v
+                ON v.medication_id=m.id
+                AND v.effective_from<=d.dose_date
+                AND (v.effective_until IS NULL OR v.effective_until>d.dose_date)
             WHERE m.patient_id=?
                 AND d.dose_date BETWEEN ? AND ?
             ORDER BY d.dose_date DESC,
@@ -1459,6 +1625,7 @@ public Map<String, Object> caregiverAlerts(
             "alerts", alerts);
 }
 
+    @GetMapping("/caregiver/patients/{pid}/today")
     @Transactional(readOnly = true)
     public Map<String, Object> caregiverToday(
             @AuthenticationPrincipal Jwt jwt,

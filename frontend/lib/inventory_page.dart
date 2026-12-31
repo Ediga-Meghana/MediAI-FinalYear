@@ -1,10 +1,6 @@
 import 'package:flutter/material.dart';
 import 'api.dart';
 
-const _teal = Color(0xFF087F84);
-const _ink = Color(0xFF163A48);
-const _muted = Color(0xFF526B73);
-
 const _units = <String, String>{
   'TABLET': 'Tablets',
   'CAPSULE': 'Capsules',
@@ -20,7 +16,9 @@ enum _EditMode { setup, settings, refill, adjustment }
 String _text(dynamic value) => value?.toString() ?? '';
 
 bool _flag(dynamic value) =>
-    value == true || value == 1 || value == '1' ||
+    value == true ||
+    value == 1 ||
+    value == '1' ||
     value.toString().toLowerCase() == 'true';
 
 num? _numberValue(dynamic value) {
@@ -37,8 +35,7 @@ String _quantity(dynamic value) {
 String _editableQuantity(dynamic value) =>
     value == null ? '' : _quantity(value);
 
-String _unitLabel(dynamic value) =>
-    _units[_text(value)] ?? _text(value);
+String _unitLabel(dynamic value) => _units[_text(value)] ?? _text(value);
 
 List<Map<String, dynamic>> _rows(dynamic data) {
   if (data is! List) {
@@ -102,7 +99,7 @@ class _InventoryPageState extends State<InventoryPage> {
     try {
       await fetch();
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) setState(() => error = userError(e));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -122,7 +119,11 @@ class _InventoryPageState extends State<InventoryPage> {
 
     final (method, suffix, message) = switch (mode) {
       _EditMode.setup => ('POST', 'setup', 'Medicine count saved.'),
-      _EditMode.settings => ('PUT', 'settings', 'Medicine count settings saved.'),
+      _EditMode.settings => (
+          'PUT',
+          'settings',
+          'Medicine count settings saved.'
+        ),
       _EditMode.refill => ('POST', 'refills', 'More medicine added.'),
       _EditMode.adjustment => ('PUT', 'stock', 'Medicine count updated.'),
     };
@@ -142,11 +143,12 @@ class _InventoryPageState extends State<InventoryPage> {
         await fetch();
       } catch (e) {
         if (mounted) {
-          setState(() => error = 'Change saved, but refresh failed: $e');
+          setState(() =>
+              error = 'Change saved, but refresh failed: ${userError(e)}');
         }
       }
     } catch (e) {
-      notify('Unable to save: $e');
+      notify('Unable to save: ${userError(e)}');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -177,54 +179,67 @@ class _InventoryPageState extends State<InventoryPage> {
   }
 
   Widget summaryTile(String label, int count, Color color) => Expanded(
-    child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 14),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.09),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Column(
-        children: [
-          Text(
-            '$count',
-            style: TextStyle(
-              color: color,
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-            ),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 14),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.09),
+            borderRadius: BorderRadius.circular(14),
           ),
-          Text(label, textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12, color: _ink)),
-        ],
-      ),
-    ),
-  );
+          child: Column(
+            children: [
+              Text(
+                '$count',
+                style: TextStyle(
+                  color: color,
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              Text(label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      fontSize: 12,
+                      color: Theme.of(context).colorScheme.onSurface)),
+            ],
+          ),
+        ),
+      );
 
   Widget smallMetric(String label, String value) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 4),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: Text(label, style: const TextStyle(color: _muted))),
-        const SizedBox(width: 10),
-        Flexible(
-          child: Text(value, textAlign: TextAlign.right,
-              style: const TextStyle(fontWeight: FontWeight.w600, color: _ink)),
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+                child: Text(label,
+                    style: TextStyle(
+                        color:
+                            Theme.of(context).colorScheme.onSurfaceVariant))),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text(value,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: Theme.of(context).colorScheme.onSurface)),
+            ),
+          ],
         ),
-      ],
-    ),
-  );
+      );
 
   Widget badge(String label, Color color) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: 0.1),
-      borderRadius: BorderRadius.circular(30),
-    ),
-    child: Text(label, style: TextStyle(
-      color: color, fontSize: 12, fontWeight: FontWeight.bold,
-    )),
-  );
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(30),
+        ),
+        child: Text(label,
+            style: TextStyle(
+              color: color,
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+            )),
+      );
 
   Widget itemCard(Map<String, dynamic> item) {
     final configured = _flag(item['configured']);
@@ -235,15 +250,17 @@ class _InventoryPageState extends State<InventoryPage> {
     final canEdit = !busy && error == null;
     final Color stockColor = empty
         ? const Color(0xFFB91C1C)
-        : low ? const Color(0xFFB45309) : _teal;
+        : low
+            ? const Color(0xFFB45309)
+            : Theme.of(context).colorScheme.primary;
 
     return Card(
-      color: Colors.white,
+      color: Theme.of(context).colorScheme.surface,
       elevation: 0,
       margin: const EdgeInsets.only(bottom: 13),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: Color(0xFFD9E7E9)),
+        side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -256,21 +273,29 @@ class _InventoryPageState extends State<InventoryPage> {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFE0F2EF),
+                    color: Theme.of(context).colorScheme.secondaryContainer,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Icon(Icons.medication_outlined, color: _teal),
+                  child: Icon(Icons.medication_outlined,
+                      color: Theme.of(context).colorScheme.primary),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(_text(item['name']), style: const TextStyle(
-                        fontSize: 17, fontWeight: FontWeight.bold, color: _ink,
-                      )),
+                      Text(_text(item['name']),
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            color: Theme.of(context).colorScheme.onSurface,
+                          )),
                       if (_text(item['doseLabel']).isNotEmpty)
-                        Text(_text(item['doseLabel']), style: const TextStyle(color: _muted)),
+                        Text(_text(item['doseLabel']),
+                            style: TextStyle(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant)),
                     ],
                   ),
                 ),
@@ -295,26 +320,35 @@ class _InventoryPageState extends State<InventoryPage> {
             if (!configured) ...[
               badge('Not set up', const Color(0xFFB45309)),
               const SizedBox(height: 9),
-              const Text('Tell us how much medicine you have and how much you use each time.'),
+              Text(
+                  'Tell us how much medicine you have and how much you use each time.'),
               const SizedBox(height: 12),
               FilledButton.icon(
                 onPressed: canEdit ? () => edit(item, _EditMode.setup) : null,
                 icon: const Icon(Icons.inventory_2_outlined),
-                label: const Text('Set medicine count'),
+                label: Text('Set medicine count'),
               ),
             ] else ...[
               badge(
-                empty ? 'None left (recorded)' : low ? 'Running low' : 'Medicine available',
+                empty
+                    ? 'None left (recorded)'
+                    : low
+                        ? 'Running low'
+                        : 'Medicine available',
                 stockColor,
               ),
               const SizedBox(height: 10),
               Text(
                 '${_quantity(item['stockQuantity'])} $unit',
                 style: TextStyle(
-                  fontSize: 26, fontWeight: FontWeight.bold, color: stockColor,
+                  fontSize: 26,
+                  fontWeight: FontWeight.bold,
+                  color: stockColor,
                 ),
               ),
-              const Text('Medicine left (estimated)', style: TextStyle(color: _muted)),
+              Text('Medicine left (estimated)',
+                  style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
               const SizedBox(height: 8),
               smallMetric(
                 'Amount used each time',
@@ -330,13 +364,16 @@ class _InventoryPageState extends State<InventoryPage> {
                   margin: const EdgeInsets.only(top: 8),
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFFF4E5),
+                    color: Theme.of(context).colorScheme.tertiaryContainer,
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Text(
+                  child: Text(
                     'Check how much medicine you actually have. '
                     'Buy more if needed. Do not change your prescribed medicine schedule.',
-                    style: TextStyle(fontSize: 12, color: Color(0xFF92400E)),
+                    style: TextStyle(
+                        fontSize: 12,
+                        color:
+                            Theme.of(context).colorScheme.onTertiaryContainer),
                   ),
                 ),
               const SizedBox(height: 12),
@@ -345,14 +382,15 @@ class _InventoryPageState extends State<InventoryPage> {
                 runSpacing: 6,
                 children: [
                   FilledButton.icon(
-                    onPressed: canEdit ? () => edit(item, _EditMode.refill) : null,
+                    onPressed:
+                        canEdit ? () => edit(item, _EditMode.refill) : null,
                     icon: const Icon(Icons.add),
-                    label: const Text('Add more medicine'),
+                    label: Text('Add more medicine'),
                   ),
                   OutlinedButton.icon(
                     onPressed: busy ? null : () => showHistory(item),
                     icon: const Icon(Icons.history),
-                    label: const Text('Supply history'),
+                    label: Text('Supply history'),
                   ),
                 ],
               ),
@@ -366,7 +404,9 @@ class _InventoryPageState extends State<InventoryPage> {
   @override
   Widget build(BuildContext context) {
     final configured = items.where((i) => _flag(i['configured'])).length;
-    final low = items.where((i) => _flag(i['configured']) && _flag(i['lowStock'])).length;
+    final low = items
+        .where((i) => _flag(i['configured']) && _flag(i['lowStock']))
+        .length;
     final visible = filtered;
     return RefreshIndicator(
       onRefresh: load,
@@ -374,13 +414,17 @@ class _InventoryPageState extends State<InventoryPage> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(20),
         children: [
-          const Text(
+          Text(
             'Medicine supply',
-            style: TextStyle(color: _ink, fontSize: 26, fontWeight: FontWeight.bold),
+            style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurface,
+                fontSize: 26,
+                fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 6),
-          const Text('See how much medicine you have left and when to buy more.',
-              style: TextStyle(color: _muted)),
+          Text('See how much medicine you have left and when to buy more.',
+              style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
           const SizedBox(height: 14),
           if (busy) const LinearProgressIndicator(),
           if (error != null)
@@ -388,17 +432,20 @@ class _InventoryPageState extends State<InventoryPage> {
               padding: const EdgeInsets.all(13),
               margin: const EdgeInsets.only(bottom: 12),
               decoration: BoxDecoration(
-                color: const Color(0xFFFFEEEE),
+                color: Theme.of(context).colorScheme.errorContainer,
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(error!, style: const TextStyle(color: Color(0xFFB91C1C))),
+                  Text(error!,
+                      style: TextStyle(
+                          color:
+                              Theme.of(context).colorScheme.onErrorContainer)),
                   TextButton.icon(
                     onPressed: busy ? null : load,
                     icon: const Icon(Icons.refresh),
-                    label: const Text('Retry'),
+                    label: Text('Retry'),
                   ),
                 ],
               ),
@@ -406,11 +453,13 @@ class _InventoryPageState extends State<InventoryPage> {
           if (loaded) ...[
             Row(
               children: [
-                summaryTile('Being tracked', configured, _teal),
+                summaryTile('Being tracked', configured,
+                    Theme.of(context).colorScheme.primary),
                 const SizedBox(width: 8),
                 summaryTile('Running low', low, const Color(0xFFB45309)),
                 const SizedBox(width: 8),
-                summaryTile('Not set up', items.length - configured, const Color(0xFF526B73)),
+                summaryTile('Not set up', items.length - configured,
+                    const Color(0xFF526B73)),
               ],
             ),
             const SizedBox(height: 16),
@@ -452,12 +501,14 @@ class _InventoryPageState extends State<InventoryPage> {
               ),
             for (final item in visible) itemCard(item),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               'The amount left is estimated from the doses you mark as taken. '
               'Check your actual medicine count if it is different. '
               'Alerts appear here in the app.',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: _muted),
+              style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
           ],
         ],
@@ -508,7 +559,10 @@ class _InventoryEditorState extends State<_InventoryEditor> {
     final text = input?.trim() ?? '';
     final n = double.tryParse(text);
     if (!RegExp(r'^\d{1,9}(\.\d{1,3})?$').hasMatch(text) ||
-        n == null || !n.isFinite || n < 0 || (positive && n <= 0)) {
+        n == null ||
+        !n.isFinite ||
+        n < 0 ||
+        (positive && n <= 0)) {
       return positive
           ? 'Enter an amount greater than zero (up to 3 decimal places).'
           : 'Enter zero or a larger amount (up to 3 decimal places).';
@@ -520,61 +574,63 @@ class _InventoryEditorState extends State<_InventoryEditor> {
     TextEditingController controller,
     String label, {
     bool positive = false,
-  }) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(
-            color: _ink,
-            fontWeight: FontWeight.w600,
-            fontSize: 15,
-          ),
+  }) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurface,
+                fontWeight: FontWeight.w600,
+                fontSize: 15,
+              ),
+            ),
+            const SizedBox(height: 7),
+            TextFormField(
+              controller: controller,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                hintText: 'Enter amount',
+                suffixText: _unitLabel(unit),
+              ),
+              validator: (value) => validateQuantity(value, positive: positive),
+            ),
+          ],
         ),
-        const SizedBox(height: 7),
-        TextFormField(
-          controller: controller,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(
-            hintText: 'Enter amount',
-            suffixText: _unitLabel(unit),
-          ),
-          validator: (value) => validateQuantity(value, positive: positive),
-        ),
-      ],
-    ),
-  );
+      );
 
   String get title => switch (widget.mode) {
-    _EditMode.setup => 'How much medicine do you have?',
-    _EditMode.settings => 'Edit medicine count settings',
-    _EditMode.refill => 'Add more medicine',
-    _EditMode.adjustment => 'Update medicine count',
-  };
+        _EditMode.setup => 'How much medicine do you have?',
+        _EditMode.settings => 'Edit medicine count settings',
+        _EditMode.refill => 'Add more medicine',
+        _EditMode.adjustment => 'Update medicine count',
+      };
 
   void submit() {
     if (form.currentState?.validate() != true) return;
     final Map<String, dynamic> payload = switch (widget.mode) {
       _EditMode.setup => {
-        'initialStock': double.parse(stock.text.trim()),
-        'doseQuantity': double.parse(dose.text.trim()),
-        'stockUnit': unit,
-        'lowStockThreshold': double.parse(threshold.text.trim()),
-      },
+          'initialStock': double.parse(stock.text.trim()),
+          'doseQuantity': double.parse(dose.text.trim()),
+          'stockUnit': unit,
+          'lowStockThreshold': double.parse(threshold.text.trim()),
+        },
       _EditMode.settings => {
-        'doseQuantity': double.parse(dose.text.trim()),
-        'lowStockThreshold': double.parse(threshold.text.trim()),
-      },
+          'doseQuantity': double.parse(dose.text.trim()),
+          'lowStockThreshold': double.parse(threshold.text.trim()),
+        },
       _EditMode.refill => {
-        'quantity': double.parse(refill.text.trim()),
-        'notes': notes.text.trim().isEmpty ? null : notes.text.trim(),
-      },
+          'quantity': double.parse(refill.text.trim()),
+          'notes': notes.text.trim().isEmpty ? null : notes.text.trim(),
+        },
       _EditMode.adjustment => {
-        'stockQuantity': double.parse(stock.text.trim()),
-        'notes': notes.text.trim(),
-      },
+          'stockQuantity': double.parse(stock.text.trim()),
+          'notes': notes.text.trim(),
+        },
     };
     Navigator.pop(context, payload);
   }
@@ -594,17 +650,20 @@ class _InventoryEditorState extends State<_InventoryEditor> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(_text(widget.item['name']), style: const TextStyle(
-                fontSize: 17, fontWeight: FontWeight.bold, color: _ink,
-              )),
+              Text(_text(widget.item['name']),
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                    color: Theme.of(context).colorScheme.onSurface,
+                  )),
               if (_text(widget.item['doseLabel']).isNotEmpty)
                 Text('Saved dose: ${widget.item['doseLabel']}'),
               const SizedBox(height: 12),
               if (mode == _EditMode.setup) ...[
-                const Text(
+                Text(
                   'How do you count your medicine?',
                   style: TextStyle(
-                    color: _ink,
+                    color: Theme.of(context).colorScheme.onSurface,
                     fontWeight: FontWeight.w600,
                     fontSize: 15,
                   ),
@@ -616,7 +675,8 @@ class _InventoryEditorState extends State<_InventoryEditor> {
                   decoration: const InputDecoration(labelText: 'Select type'),
                   items: [
                     for (final entry in _units.entries)
-                      DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+                      DropdownMenuItem(
+                          value: entry.key, child: Text(entry.value)),
                   ],
                   onChanged: (value) {
                     if (value == null || value == unit) return;
@@ -632,45 +692,59 @@ class _InventoryEditorState extends State<_InventoryEditor> {
                 quantityField(stock, 'How much medicine is left?'),
               ],
               if (config) ...[
-                quantityField(dose, 'How much do you use each time?', positive: true),
-                const Padding(
+                quantityField(dose, 'How much do you use each time?',
+                    positive: true),
+                Padding(
                   padding: EdgeInsets.only(bottom: 12),
                   child: Text(
                     'Use the amount in your existing medicine instructions. '
                     'This setting only tracks the amount left; it does not change your dose.',
-                    style: TextStyle(fontSize: 12, color: _muted),
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant),
                   ),
                 ),
-                quantityField(threshold, 'Show a low-medicine alert when this much is left'),
-                const Padding(
+                quantityField(threshold,
+                    'Show a low-medicine alert when this much is left'),
+                Padding(
                   padding: EdgeInsets.only(bottom: 12),
                   child: Text(
                     'The alert will appear on your Medicine supply screen.',
-                    style: TextStyle(fontSize: 12, color: _muted),
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant),
                   ),
                 ),
                 if (mode == _EditMode.settings)
-                  const Text('The way this medicine is counted stays the same after setup.',
-                      style: TextStyle(fontSize: 12, color: _muted)),
+                  Text(
+                      'The way this medicine is counted stays the same after setup.',
+                      style: TextStyle(
+                          fontSize: 12,
+                          color:
+                              Theme.of(context).colorScheme.onSurfaceVariant)),
               ],
               if (mode == _EditMode.refill) ...[
-                quantityField(refill, 'How much more did you get?', positive: true),
+                quantityField(refill, 'How much more did you get?',
+                    positive: true),
                 TextFormField(
                   controller: notes,
                   maxLength: 500,
                   maxLines: 2,
-                  decoration: const InputDecoration(labelText: 'Notes (optional)'),
+                  decoration:
+                      const InputDecoration(labelText: 'Notes (optional)'),
                 ),
               ],
               if (mode == _EditMode.adjustment) ...[
-                const Text('Check your medicine and enter the total amount you have now.'),
+                Text(
+                    'Check your medicine and enter the total amount you have now.'),
                 const SizedBox(height: 12),
                 quantityField(stock, 'How much medicine do you have now?'),
                 TextFormField(
                   controller: notes,
                   maxLength: 500,
                   maxLines: 2,
-                  decoration: const InputDecoration(labelText: 'Why are you changing the count?'),
+                  decoration: const InputDecoration(
+                      labelText: 'Why are you changing the count?'),
                   validator: (value) => value == null || value.trim().isEmpty
                       ? 'Please tell us why the count changed.'
                       : null,
@@ -681,10 +755,12 @@ class _InventoryEditorState extends State<_InventoryEditor> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(
+            onPressed: () => Navigator.pop(context), child: Text('Cancel')),
         FilledButton(
           onPressed: submit,
-          child: Text(mode == _EditMode.refill ? 'Save added medicine' : 'Save'),
+          child:
+              Text(mode == _EditMode.refill ? 'Save added medicine' : 'Save'),
         ),
       ],
     );
@@ -697,7 +773,8 @@ class _InventoryHistoryDialog extends StatefulWidget {
   final Map<String, dynamic> item;
 
   @override
-  State<_InventoryHistoryDialog> createState() => _InventoryHistoryDialogState();
+  State<_InventoryHistoryDialog> createState() =>
+      _InventoryHistoryDialogState();
 }
 
 class _InventoryHistoryDialogState extends State<_InventoryHistoryDialog> {
@@ -718,19 +795,22 @@ class _InventoryHistoryDialogState extends State<_InventoryHistoryDialog> {
   }
 
   Future<List<Map<String, dynamic>>> fetch() async => _rows(
-    await widget.api.request(
-      'GET',
-      '/inventory/${widget.item['medicationId']}/history',
-    ),
-  );
+        await widget.api.request(
+          'GET',
+          '/inventory/${widget.item['medicationId']}/history',
+        ),
+      );
 
   Widget historyItem(Map<String, dynamic> row) {
     final change = _numberValue(row['quantityChange']) ?? 0;
     final expected = _numberValue(row['expectedDoseQuantity']);
     final movementType = _text(row['movementType']);
-    final discrepancy =
-        movementType == 'DOSE_TAKEN' && expected != null && change.abs() < expected;
-    final changeColor = change < 0 ? const Color(0xFFB91C1C) : _teal;
+    final discrepancy = movementType == 'DOSE_TAKEN' &&
+        expected != null &&
+        change.abs() < expected;
+    final changeColor = change < 0
+        ? Theme.of(context).colorScheme.error
+        : Theme.of(context).colorScheme.primary;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -744,25 +824,38 @@ class _InventoryHistoryDialogState extends State<_InventoryHistoryDialog> {
         children: [
           Row(
             children: [
-              Expanded(child: Text(labels[movementType] ?? movementType,
-                  style: const TextStyle(fontWeight: FontWeight.bold, color: _ink))),
+              Expanded(
+                  child: Text(labels[movementType] ?? movementType,
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: Theme.of(context).colorScheme.onSurface))),
               Text(
                 '${change > 0 ? '+' : ''}${_quantity(change)}',
-                style: TextStyle(color: changeColor, fontWeight: FontWeight.bold),
+                style:
+                    TextStyle(color: changeColor, fontWeight: FontWeight.bold),
               ),
             ],
           ),
           const SizedBox(height: 4),
-          Text('Medicine left after this: ${_quantity(row['stockAfter'])} ${_unitLabel(widget.item['stockUnit'])}'),
+          Text(
+              'Medicine left after this: ${_quantity(row['stockAfter'])} ${_unitLabel(widget.item['stockUnit'])}'),
           if (_text(row['createdAt']).isNotEmpty)
-            Text(_text(row['createdAt']), style: const TextStyle(fontSize: 12, color: _muted)),
+            Text(_text(row['createdAt']),
+                style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
           if (_text(row['doseDate']).isNotEmpty)
-            Text('Scheduled date: ${row['doseDate']}', style: const TextStyle(fontSize: 12)),
+            Text('Scheduled date: ${row['doseDate']}',
+                style: TextStyle(fontSize: 12)),
           if (discrepancy)
-            Text('Amount not accounted for: ${_quantity((expected ?? 0) - change.abs())} units. Please check your actual supply.',
-                style: const TextStyle(color: Color(0xFFB45309), fontWeight: FontWeight.bold)),
+            Text(
+                'Amount not accounted for: ${_quantity(expected - change.abs())} units. Please check your actual supply.',
+                style: TextStyle(
+                    color: Color(0xFFB45309), fontWeight: FontWeight.bold)),
           if (_text(row['notes']).isNotEmpty)
-            Padding(padding: const EdgeInsets.only(top: 5), child: Text(_text(row['notes']))),
+            Padding(
+                padding: const EdgeInsets.only(top: 5),
+                child: Text(_text(row['notes']))),
         ],
       ),
     );
@@ -770,42 +863,50 @@ class _InventoryHistoryDialogState extends State<_InventoryHistoryDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Medicine supply history'),
-    content: SizedBox(
-      width: 360,
-      height: 400,
-      child: FutureBuilder<List<Map<String, dynamic>>>(
-        future: history,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return Center(child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(snapshot.error.toString(), textAlign: TextAlign.center),
-                TextButton(onPressed: () => setState(() => history = fetch()),
-                    child: const Text('Retry')),
-              ],
-            ));
-          }
-          final records = snapshot.data ?? [];
-          if (records.isEmpty) return const Center(child: Text('No supply changes recorded yet.'));
-          return ListView(
-            children: [
-              Text(_text(widget.item['name']), style: const TextStyle(
-                fontWeight: FontWeight.bold, color: _ink,
-              )),
-              const SizedBox(height: 10),
-              for (final row in records) historyItem(row),
-            ],
-          );
-        },
-      ),
-    ),
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
-    ],
-  );
+        title: Text('Medicine supply history'),
+        content: SizedBox(
+          width: 360,
+          height: 400,
+          child: FutureBuilder<List<Map<String, dynamic>>>(
+            future: history,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.hasError) {
+                return Center(
+                    child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(userError(snapshot.error),
+                        textAlign: TextAlign.center),
+                    TextButton(
+                        onPressed: () => setState(() => history = fetch()),
+                        child: Text('Retry')),
+                  ],
+                ));
+              }
+              final records = snapshot.data ?? [];
+              if (records.isEmpty)
+                return const Center(
+                    child: Text('No supply changes recorded yet.'));
+              return ListView(
+                children: [
+                  Text(_text(widget.item['name']),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: Theme.of(context).colorScheme.onSurface,
+                      )),
+                  const SizedBox(height: 10),
+                  for (final row in records) historyItem(row),
+                ],
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context), child: Text('Close')),
+        ],
+      );
 }

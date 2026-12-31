@@ -271,6 +271,8 @@ public class HealthInsightsApi {
 
                 JOIN medication_schedules s
                     ON s.medication_id = m.id
+                    AND s.effective_from <= ?
+                    AND (s.effective_until IS NULL OR s.effective_until > ?)
 
                 LEFT JOIN dose_logs d
                     ON d.schedule_id = s.id
@@ -291,6 +293,8 @@ public class HealthInsightsApi {
 
                 now.toLocalTime(),
                 now.toLocalTime(),
+                date,
+                date,
                 date,
                 patientId,
                 date

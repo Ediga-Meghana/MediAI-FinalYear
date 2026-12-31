@@ -5,11 +5,9 @@ import 'package:printing/printing.dart';
 
 import 'api.dart';
 
-const _teal = Color(0xFF087F84);
-const _ink = Color(0xFF163A48);
-
 String _text(dynamic value) => value?.toString().trim() ?? '';
-String _value(dynamic value) => _text(value).isEmpty ? 'Not recorded' : _text(value);
+String _value(dynamic value) =>
+    _text(value).isEmpty ? 'Not recorded' : _text(value);
 
 List<Map<String, dynamic>> _rows(dynamic value) {
   if (value is! List || value.any((item) => item is! Map)) {
@@ -30,10 +28,10 @@ String _dateOf(dynamic value) {
 }
 
 String _status(dynamic value) => switch (_text(value)) {
-  'TAKEN' => 'Reported taken',
-  'MISSED' => 'Reported missed',
-  _ => _value(value),
-};
+      'TAKEN' => 'Reported taken',
+      'MISSED' => 'Reported missed',
+      _ => _value(value),
+    };
 
 String _measurement(Map<String, dynamic> row) {
   final (label, unit) = switch (_text(row['measurementType'])) {
@@ -43,15 +41,18 @@ String _measurement(Map<String, dynamic> row) {
     'WEIGHT' => ('Weight', 'kg'),
     _ => (_value(row['measurementType']), ''),
   };
-  final second = row['secondaryValue'] == null ? '' : '/${row['secondaryValue']}';
-  final context = _text(row['measurementContext']).replaceAll('_', ' ').toLowerCase();
+  final second =
+      row['secondaryValue'] == null ? '' : '/${row['secondaryValue']}';
+  final context =
+      _text(row['measurementContext']).replaceAll('_', ' ').toLowerCase();
   return '${_value(row['measuredAt'])} | $label: ${_value(row['primaryValue'])}$second $unit'
       '${context.isEmpty ? '' : ' ($context)'}'
       '${_text(row['notes']).isEmpty ? '' : '\nNotes: ${row['notes']}'}';
 }
 
 String _daily(Map<String, dynamic> row) {
-  String metric(String key, String unit) => row[key] == null ? 'Not recorded' : '${row[key]} $unit';
+  String metric(String key, String unit) =>
+      row[key] == null ? 'Not recorded' : '${row[key]} $unit';
   final activity = _text(row['activityType']);
   final notes = _text(row['notes']);
   return '${_value(row['logDate'])} | Sleep: ${metric('sleepHours', 'hours')}'
@@ -68,11 +69,16 @@ String _dose(Map<String, dynamic> row) =>
 // in a medical record. Common typographic punctuation is normalized.
 String _pdfText(String text) {
   final safe = text
-      .replaceAll('\u2018', "'").replaceAll('\u2019', "'")
-      .replaceAll('\u201c', '"').replaceAll('\u201d', '"')
-      .replaceAll('\u2013', '-').replaceAll('\u2014', '-')
-      .replaceAll('\u00a0', ' ').replaceAll('\r\n', '\n')
-      .replaceAll('\r', '\n').replaceAll('\t', ' ');
+      .replaceAll('\u2018', "'")
+      .replaceAll('\u2019', "'")
+      .replaceAll('\u201c', '"')
+      .replaceAll('\u201d', '"')
+      .replaceAll('\u2013', '-')
+      .replaceAll('\u2014', '-')
+      .replaceAll('\u00a0', ' ')
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n')
+      .replaceAll('\t', ' ');
   if (safe.codeUnits.any((c) => c != 10 && (c < 32 || c > 126))) {
     throw const FormatException(
       'This PDF version supports English text only. One or more records contain '
@@ -115,7 +121,8 @@ class HealthReportsPage extends StatefulWidget {
   final Api api;
   final String patientName;
 
-  const HealthReportsPage({super.key, required this.api, required this.patientName});
+  const HealthReportsPage(
+      {super.key, required this.api, required this.patientName});
 
   @override
   State<HealthReportsPage> createState() => _HealthReportsPageState();
@@ -179,12 +186,14 @@ class _HealthReportsPageState extends State<HealthReportsPage> {
         missed: doses.where((r) => r['status'] == 'MISSED').length,
       );
       // Refuse a partial report if the backend summary and received rows disagree.
-      if (history['taken'] != report.taken || history['missed'] != report.missed) {
-        throw const FormatException('Medication history totals do not match. Please refresh.');
+      if (history['taken'] != report.taken ||
+          history['missed'] != report.missed) {
+        throw const FormatException(
+            'Medication history totals do not match. Please refresh.');
       }
       if (mounted) setState(() => _report = report);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = userError(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -197,30 +206,39 @@ class _HealthReportsPageState extends State<HealthReportsPage> {
     try {
       final doc = pw.Document();
       pw.Widget heading(String value) => pw.Padding(
-        padding: const pw.EdgeInsets.only(top: 14, bottom: 7),
-        child: pw.Text(value, style: pw.TextStyle(
-          fontSize: 15, fontWeight: pw.FontWeight.bold, color: PdfColors.teal800,
-        )),
-      );
+            padding: const pw.EdgeInsets.only(top: 14, bottom: 7),
+            child: pw.Text(value,
+                style: pw.TextStyle(
+                  fontSize: 15,
+                  fontWeight: pw.FontWeight.bold,
+                  color: PdfColors.teal800,
+                )),
+          );
       pw.Widget line(String value) => pw.Padding(
-        padding: const pw.EdgeInsets.only(bottom: 7),
-        child: pw.Text(_pdfText(value), style: const pw.TextStyle(fontSize: 10)),
-      );
+            padding: const pw.EdgeInsets.only(bottom: 7),
+            child: pw.Text(_pdfText(value),
+                style: const pw.TextStyle(fontSize: 10)),
+          );
 
       final sections = <pw.Widget>[
-        pw.Text('MediAI | Health report', style: pw.TextStyle(
-          fontSize: 23, fontWeight: pw.FontWeight.bold, color: PdfColors.teal800,
-        )),
+        pw.Text('MediAI | Health report',
+            style: pw.TextStyle(
+              fontSize: 23,
+              fontWeight: pw.FontWeight.bold,
+              color: PdfColors.teal800,
+            )),
         pw.SizedBox(height: 10),
         line('Patient: ${widget.patientName}'),
         line('Period: ${report.start} to ${report.end} (IST)'),
         line(_Report.disclaimer),
         heading('Medication confirmations'),
-        line('Taken: ${report.taken} | Missed: ${report.missed} | Reported taken: ${report.percentage}'),
+        line(
+            'Taken: ${report.taken} | Missed: ${report.missed} | Reported taken: ${report.percentage}'),
         if (report.doses.isEmpty) line('No medication confirmations recorded.'),
         for (final row in report.doses) line(_dose(row)),
         heading('Health measurements (patient entered)'),
-        if (report.measurements.isEmpty) line('No health measurements recorded.'),
+        if (report.measurements.isEmpty)
+          line('No health measurements recorded.'),
         for (final row in report.measurements) line(_measurement(row)),
         heading('Daily lifestyle records'),
         if (report.logs.isEmpty) line('No daily lifestyle records saved.'),
@@ -233,8 +251,9 @@ class _HealthReportsPageState extends State<HealthReportsPage> {
         maxPages: 200,
         footer: (context) => pw.Align(
           alignment: pw.Alignment.centerRight,
-          child: pw.Text('Private health information | Page ${context.pageNumber} of ${context.pagesCount}',
-            style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+          child: pw.Text(
+              'Private health information | Page ${context.pageNumber} of ${context.pagesCount}',
+              style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
         ),
         build: (_) => sections,
       ));
@@ -247,7 +266,8 @@ class _HealthReportsPageState extends State<HealthReportsPage> {
             children: [
               const Padding(
                 padding: EdgeInsets.all(12),
-                child: Text('Private health information. Share only with someone you trust.'),
+                child: Text(
+                    'Private health information. Share only with someone you trust.'),
               ),
               Expanded(
                 child: PdfPreview(
@@ -266,7 +286,7 @@ class _HealthReportsPageState extends State<HealthReportsPage> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Unable to export report: $e'),
+          content: Text('Unable to export report: ${userError(e)}'),
           duration: const Duration(seconds: 6),
         ));
       }
@@ -275,16 +295,19 @@ class _HealthReportsPageState extends State<HealthReportsPage> {
     }
   }
 
-  Widget _section(String title, List<Map<String, dynamic>> rows, String Function(Map<String, dynamic>) describe) {
+  Widget _section(String title, List<Map<String, dynamic>> rows,
+      String Function(Map<String, dynamic>) describe) {
     return Card(
       child: ExpansionTile(
         title: Text(title),
         subtitle: Text('${rows.length} saved record(s)'),
         children: [
-          if (rows.isEmpty) const ListTile(title: Text('No records in this period.')),
-          for (final row in rows) ListTile(
-            title: Text(describe(row), style: const TextStyle(fontSize: 14)),
-          ),
+          if (rows.isEmpty)
+            const ListTile(title: Text('No records in this period.')),
+          for (final row in rows)
+            ListTile(
+              title: Text(describe(row), style: const TextStyle(fontSize: 14)),
+            ),
         ],
       ),
     );
@@ -300,11 +323,15 @@ class _HealthReportsPageState extends State<HealthReportsPage> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(20),
         children: [
-          const Text('Health reports', style: TextStyle(
-            fontSize: 26, fontWeight: FontWeight.bold, color: _ink,
-          )),
+          Text('Health reports',
+              style: TextStyle(
+                fontSize: 26,
+                fontWeight: FontWeight.bold,
+                color: Theme.of(context).colorScheme.onSurface,
+              )),
           const SizedBox(height: 6),
-          const Text('Review your saved medicine and health records in one place.'),
+          const Text(
+              'Review your saved medicine and health records in one place.'),
           const SizedBox(height: 16),
           SegmentedButton<int>(
             segments: const [
@@ -318,39 +345,55 @@ class _HealthReportsPageState extends State<HealthReportsPage> {
           const SizedBox(height: 16),
           if (locked) const LinearProgressIndicator(),
           if (_error != null) ...[
-            Text('Unable to load report: $_error', style: const TextStyle(color: Colors.red)),
-            OutlinedButton(onPressed: locked ? null : () => _load(), child: const Text('Retry')),
+            Text('Unable to load report: $_error',
+                style: const TextStyle(color: Colors.red)),
+            OutlinedButton(
+                onPressed: locked ? null : () => _load(),
+                child: const Text('Retry')),
           ],
           if (report != null) ...[
             Text('${report.start} to ${report.end} (IST)'),
             const SizedBox(height: 10),
             Card(
-              color: const Color(0xFFE5F5F4),
+              color: Theme.of(context).colorScheme.secondaryContainer,
               child: Padding(
                 padding: const EdgeInsets.all(16),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('Recorded medication confirmations', style: TextStyle(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  Text('Taken: ${report.taken}     Missed: ${report.missed}'),
-                  Text(report.percentage, style: const TextStyle(color: _teal, fontSize: 28, fontWeight: FontWeight.bold)),
-                  const Text('Reported taken percentage'),
-                ]),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Recorded medication confirmations',
+                          style: TextStyle(fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 8),
+                      Text(
+                          'Taken: ${report.taken}     Missed: ${report.missed}'),
+                      Text(report.percentage,
+                          style: TextStyle(
+                              color: Theme.of(context).colorScheme.primary,
+                              fontSize: 28,
+                              fontWeight: FontWeight.bold)),
+                      const Text('Reported taken percentage'),
+                    ]),
               ),
             ),
             const SizedBox(height: 8),
             FilledButton.icon(
               onPressed: locked ? null : _preview,
               icon: const Icon(Icons.picture_as_pdf_outlined),
-              label: Text(_exporting ? 'Preparing PDF...' : 'Preview and share PDF'),
+              label: Text(
+                  _exporting ? 'Preparing PDF...' : 'Preview and share PDF'),
             ),
             const SizedBox(height: 8),
             _section('Medication history', report.doses, _dose),
             _section('Health measurements', report.measurements, _measurement),
             _section('Daily lifestyle records', report.logs, _daily),
             const SizedBox(height: 12),
-            const Text(_Report.disclaimer, style: TextStyle(fontSize: 13, color: _ink)),
+            Text(_Report.disclaimer,
+                style: TextStyle(
+                    fontSize: 13,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
             const SizedBox(height: 8),
-            const Text('PDF export currently supports English text. Records are not changed by exporting.'),
+            const Text(
+                'PDF export currently supports English text. Records are not changed by exporting.'),
           ],
         ],
       ),

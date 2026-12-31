@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 import 'api.dart';
-
-const _teal = Color(0xFF087F84);
-const _ink = Color(0xFF163A48);
+import 'notification_service.dart';
 
 String _str(dynamic value) => value?.toString() ?? '';
 String _two(int n) => n.toString().padLeft(2, '0');
-String _day(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${_two(d.month)}-${_two(d.day)}';
+String _day(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${_two(d.month)}-${_two(d.day)}';
 String _iso(DateTime d) => '${_day(d)}T${_two(d.hour)}:${_two(d.minute)}';
 DateTime _now() {
   final t = DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30));
@@ -15,10 +14,10 @@ DateTime _now() {
 
 DateTime? _date(dynamic value) => DateTime.tryParse(_str(value));
 String _status(String value) => switch (value) {
-  'COMPLETED' => 'Completed',
-  'CANCELLED' => 'Cancelled',
-  _ => 'Scheduled',
-};
+      'COMPLETED' => 'Completed',
+      'CANCELLED' => 'Cancelled',
+      _ => 'Scheduled',
+    };
 
 String _displayAt(BuildContext context, DateTime d) =>
     '${_day(d)} at ${TimeOfDay.fromDateTime(d).format(context)} IST';
@@ -37,6 +36,8 @@ class _AppointmentsPageState extends State<AppointmentsPage> {
   bool _loaded = false;
   bool _upcoming = true;
   String? _error;
+  String? _reminderError;
+  Map<String, int> _reminders = {};
 
   @override
   void initState() {
@@ -44,14 +45,15 @@ class _AppointmentsPageState extends State<AppointmentsPage> {
     _load();
   }
 
-  Future<void> _fetch() async {
+  Future<void> _fetch({bool askReminderPermission = false}) async {
     final data = await widget.api.request('GET', '/appointments');
     if (data is! List || data.any((e) => e is! Map)) {
       throw const FormatException('Unexpected appointment response.');
     }
-    final records = data.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-    if (records.any((r) => _date(r['appointmentAt']) == null ||
-        _str(r['id']).isEmpty)) {
+    final records =
+        data.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    if (records.any(
+        (r) => _date(r['appointmentAt']) == null || _str(r['id']).isEmpty)) {
       throw const FormatException('Invalid appointment record.');
     }
     if (!mounted) return;
@@ -60,6 +62,27 @@ class _AppointmentsPageState extends State<AppointmentsPage> {
       _loaded = true;
       _error = null;
     });
+    final patientId = widget.api.patientId;
+    if (patientId != null) {
+      try {
+        final saved = await NotificationService.instance
+            .syncAppointmentReminders(patientId, records,
+                askPermission: askReminderPermission);
+        if (mounted) {
+          setState(() {
+            _reminders = saved;
+            _reminderError =
+                NotificationService.instance.appointmentWarning.value;
+          });
+        }
+      } catch (_) {
+        if (mounted) {
+          setState(() => _reminderError =
+              NotificationService.instance.appointmentWarning.value ??
+                  'Appointment reminder reliability could not be confirmed.');
+        }
+      }
+    }
   }
 
   Future<void> _load() async {
@@ -71,14 +94,20 @@ class _AppointmentsPageState extends State<AppointmentsPage> {
     try {
       await _fetch();
     } catch (e) {
-      if (mounted) setState(() { _error = e.toString(); _loaded = false; });
+      if (mounted)
+        setState(() {
+          _error = userError(e);
+          _loaded = false;
+        });
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   void _message(String message) {
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    if (mounted)
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _save([Map<String, dynamic>? row]) async {
@@ -86,14 +115,19 @@ class _AppointmentsPageState extends State<AppointmentsPage> {
     // The dialog returns a validated payload but does not change the database.
     final payload = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (_) => _AppointmentEditor(record: row),
+      builder: (_) => _AppointmentEditor(
+          record: row,
+          reminderMinutes: row == null ? null : _reminders[row['id']]),
     );
     if (payload == null || !mounted || _busy) return;
+    final reminderMinutes = payload.remove('reminderMinutes') as int?;
     await _mutate(
       row == null ? 'POST' : 'PUT',
       row == null ? '/appointments' : '/appointments/${row['id']}',
       payload,
       row == null ? 'Appointment saved.' : 'Appointment updated.',
+      reminderMinutes: reminderMinutes,
+      reminderChanged: true,
     );
   }
 
@@ -103,38 +137,65 @@ class _AppointmentsPageState extends State<AppointmentsPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete appointment?'),
-        content: const Text('This removes the saved appointment and its follow-up information. It does not cancel a booking with the hospital.'),
+        content: const Text(
+            'This removes the saved appointment and its follow-up information. It does not cancel a booking with the hospital.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Keep')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Delete')),
         ],
       ),
     );
     if (yes != true || !mounted || _busy) return;
-    await _mutate('DELETE', '/appointments/${row['id']}', null, 'Appointment deleted.');
+    await _mutate(
+        'DELETE', '/appointments/${row['id']}', null, 'Appointment deleted.');
   }
 
-  Future<void> _mutate(String method, String path, Object? body, String success) async {
+  Future<void> _mutate(String method, String path, Object? body, String success,
+      {int? reminderMinutes, bool reminderChanged = false}) async {
     setState(() => _busy = true);
     bool committed = false;
     try {
-      await widget.api.request(method, path, body);
+      final response = await widget.api.request(method, path, body);
       committed = true;
-      await _fetch();
-      _message(success);
+      String? reminderFailure;
+      if (reminderChanged && widget.api.patientId != null) {
+        final id = method == 'POST' && response is Map
+            ? response['id']?.toString()
+            : path.split('/').last;
+        if (id == null || id.isEmpty) {
+          reminderFailure =
+              'The appointment was saved, but its reminder setting could not be matched.';
+        } else {
+          try {
+            await NotificationService.instance.saveAppointmentReminder(
+                widget.api.patientId!, id, reminderMinutes);
+          } catch (_) {
+            reminderFailure =
+                'The appointment was saved, but the reminder setting could not be securely saved.';
+          }
+        }
+      }
+      await _fetch(
+          askReminderPermission: reminderChanged && reminderMinutes != null);
+      _message(reminderFailure ?? success);
     } catch (e) {
       if (mounted) {
         if (committed) {
           setState(() {
             _loaded = false;
-            _error = 'Change saved, but refresh failed: $e';
+            _error = 'Change saved, but refresh failed: ${userError(e)}';
           });
         } else {
           // Network errors can leave an ambiguous result. Force a refresh
           // before enabling another write, to prevent accidental duplicates.
           setState(() {
             _loaded = false;
-            _error = 'Unable to confirm change: $e. Refresh before trying again.';
+            _error =
+                'Unable to confirm change: ${userError(e)}. Refresh before trying again.';
           });
         }
       }
@@ -150,8 +211,11 @@ class _AppointmentsPageState extends State<AppointmentsPage> {
     final follow = _date(row['followUpDate']);
     final color = status == 'COMPLETED'
         ? const Color(0xFF137C52)
-        : status == 'CANCELLED' ? const Color(0xFF687780)
-        : past ? const Color(0xFFB45309) : _teal;
+        : status == 'CANCELLED'
+            ? const Color(0xFF687780)
+            : past
+                ? const Color(0xFFB45309)
+                : Theme.of(context).colorScheme.primary;
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
@@ -166,13 +230,18 @@ class _AppointmentsPageState extends State<AppointmentsPage> {
                 child: const Icon(Icons.event_available_outlined),
               ),
               const SizedBox(width: 12),
-              Expanded(child: Column(
+              Expanded(
+                  child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(_str(row['doctorName']), style: const TextStyle(
-                    fontSize: 19, fontWeight: FontWeight.bold, color: _ink,
-                  )),
-                  if (_str(row['clinicName']).isNotEmpty) Text(_str(row['clinicName'])),
+                  Text(_str(row['doctorName']),
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.bold,
+                        color: Theme.of(context).colorScheme.onSurface,
+                      )),
+                  if (_str(row['clinicName']).isNotEmpty)
+                    Text(_str(row['clinicName'])),
                 ],
               )),
               PopupMenuButton<String>(
@@ -182,16 +251,33 @@ class _AppointmentsPageState extends State<AppointmentsPage> {
                   if (value == 'delete') _delete(row);
                 },
                 itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'edit', child: Text('Edit / change status')),
+                  PopupMenuItem(
+                      value: 'edit', child: Text('Edit / change status')),
                   PopupMenuItem(value: 'delete', child: Text('Delete')),
                 ],
               ),
             ]),
             const SizedBox(height: 12),
-            Text(_displayAt(context, at), style: const TextStyle(fontWeight: FontWeight.w600)),
+            Text(_displayAt(context, at),
+                style: const TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: 8),
             Text(past ? 'Past appointment — update status' : _status(status),
-              style: TextStyle(color: color, fontWeight: FontWeight.w600)),
+                style: TextStyle(color: color, fontWeight: FontWeight.w600)),
+            if (_reminders[row['id']] case final minutes?)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'Reminder: ${switch (minutes) {
+                    15 => '15 minutes before',
+                    30 => '30 minutes before',
+                    60 => '1 hour before',
+                    1440 => '1 day before',
+                    _ => 'Set',
+                  }}',
+                  style:
+                      TextStyle(color: Theme.of(context).colorScheme.primary),
+                ),
+              ),
             if (_str(row['visitReason']).isNotEmpty) ...[
               const SizedBox(height: 8),
               Text('Reason: ${row['visitReason']}'),
@@ -213,16 +299,23 @@ class _AppointmentsPageState extends State<AppointmentsPage> {
   @override
   Widget build(BuildContext context) {
     final now = _now();
-    final upcoming = _items.where((row) => row['status'] == 'SCHEDULED' &&
-        !_date(row['appointmentAt'])!.isBefore(now)).toList()
-      ..sort((a, b) => _str(a['appointmentAt']).compareTo(_str(b['appointmentAt'])));
+    final upcoming = _items
+        .where((row) =>
+            row['status'] == 'SCHEDULED' &&
+            !_date(row['appointmentAt'])!.isBefore(now))
+        .toList()
+      ..sort((a, b) =>
+          _str(a['appointmentAt']).compareTo(_str(b['appointmentAt'])));
     final rows = _upcoming ? upcoming : _items;
     final today = _day(now);
     final followUps = _items.where((r) {
       final follow = _date(r['followUpDate']);
-      return r['status'] != 'CANCELLED' && follow != null &&
+      return r['status'] != 'CANCELLED' &&
+          follow != null &&
           _day(follow).compareTo(today) >= 0;
-    }).toList()..sort((a, b) => _str(a['followUpDate']).compareTo(_str(b['followUpDate'])));
+    }).toList()
+      ..sort(
+          (a, b) => _str(a['followUpDate']).compareTo(_str(b['followUpDate'])));
 
     return RefreshIndicator(
       onRefresh: _load,
@@ -230,11 +323,15 @@ class _AppointmentsPageState extends State<AppointmentsPage> {
         padding: const EdgeInsets.all(20),
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
-          const Text('Doctor appointments', style: TextStyle(
-            color: _ink, fontWeight: FontWeight.bold, fontSize: 25,
-          )),
+          Text('Doctor appointments',
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurface,
+                fontWeight: FontWeight.bold,
+                fontSize: 25,
+              )),
           const SizedBox(height: 6),
-          const Text('Keep track of visits and follow-up dates. This is a personal planner, not a hospital booking service.'),
+          const Text(
+              'Keep track of visits and follow-up dates. This is a personal planner, not a hospital booking service.'),
           const SizedBox(height: 14),
           FilledButton.icon(
             onPressed: _loaded && !_busy ? () => _save() : null,
@@ -245,33 +342,59 @@ class _AppointmentsPageState extends State<AppointmentsPage> {
           if (_error != null) ...[
             const SizedBox(height: 8),
             Text(_error!, style: const TextStyle(color: Colors.red)),
-            OutlinedButton(onPressed: _busy ? null : _load, child: const Text('Retry / refresh')),
+            OutlinedButton(
+                onPressed: _busy ? null : _load,
+                child: const Text('Retry / refresh')),
+          ],
+          if (_reminderError != null) ...[
+            const SizedBox(height: 8),
+            Card(
+              color: Theme.of(context).colorScheme.errorContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(_reminderError!),
+              ),
+            ),
           ],
           if (_loaded) ...[
-            if (upcoming.isNotEmpty) Card(
-              color: const Color(0xFFE5F5F4),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('Next appointment', style: TextStyle(color: _teal, fontWeight: FontWeight.bold)),
-                  Text(_str(upcoming.first['doctorName']), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20)),
-                  Text(_displayAt(context, _date(upcoming.first['appointmentAt'])!)),
-                ]),
+            if (upcoming.isNotEmpty)
+              Card(
+                color: Theme.of(context).colorScheme.secondaryContainer,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Next appointment',
+                            style: TextStyle(
+                                color: Theme.of(context).colorScheme.primary,
+                                fontWeight: FontWeight.bold)),
+                        Text(_str(upcoming.first['doctorName']),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 20)),
+                        Text(_displayAt(
+                            context, _date(upcoming.first['appointmentAt'])!)),
+                      ]),
+                ),
               ),
-            ),
-            if (followUps.isNotEmpty) Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('Upcoming follow-ups', style: TextStyle(fontWeight: FontWeight.bold)),
-                  for (final r in followUps)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text('${_str(r['followUpDate'])} — ${_str(r['doctorName'])}'),
-                    ),
-                ]),
+            if (followUps.isNotEmpty)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Upcoming follow-ups',
+                            style: TextStyle(fontWeight: FontWeight.bold)),
+                        for (final r in followUps)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Text(
+                                '${_str(r['followUpDate'])} — ${_str(r['doctorName'])}'),
+                          ),
+                      ]),
+                ),
               ),
-            ),
             const SizedBox(height: 12),
             SegmentedButton<bool>(
               segments: const [
@@ -280,19 +403,22 @@ class _AppointmentsPageState extends State<AppointmentsPage> {
               ],
               selected: {_upcoming},
               showSelectedIcon: false,
-              onSelectionChanged: (values) => setState(() => _upcoming = values.first),
+              onSelectionChanged: (values) =>
+                  setState(() => _upcoming = values.first),
             ),
             const SizedBox(height: 12),
             if (rows.isEmpty)
               const Padding(
                 padding: EdgeInsets.all(16),
-                child: Text('No appointments in this list. Add a visit or switch to All visits.'),
+                child: Text(
+                    'No appointments in this list. Add a visit or switch to All visits.'),
               ),
             for (final row in rows) _card(row),
           ],
           const SizedBox(height: 8),
-          const Text('Appointment alerts are shown in the app. Automatic phone notifications are not enabled for appointments yet.',
-            style: TextStyle(fontSize: 13)),
+          const Text(
+              'Optional phone reminders use the same notification and alarm permissions as medicine reminders.',
+              style: TextStyle(fontSize: 13)),
         ],
       ),
     );
@@ -301,7 +427,8 @@ class _AppointmentsPageState extends State<AppointmentsPage> {
 
 class _AppointmentEditor extends StatefulWidget {
   final Map<String, dynamic>? record;
-  const _AppointmentEditor({this.record});
+  final int? reminderMinutes;
+  const _AppointmentEditor({this.record, this.reminderMinutes});
 
   @override
   State<_AppointmentEditor> createState() => _AppointmentEditorState();
@@ -317,6 +444,7 @@ class _AppointmentEditorState extends State<_AppointmentEditor> {
   DateTime? _follow;
   late String _visitStatus;
   String? _error;
+  int? _reminderMinutes;
 
   @override
   void initState() {
@@ -328,7 +456,9 @@ class _AppointmentEditorState extends State<_AppointmentEditor> {
     _notes = TextEditingController(text: _str(row?['notes']));
     _at = _date(row?['appointmentAt']) ?? _now().add(const Duration(hours: 1));
     _follow = _date(row?['followUpDate']);
-    _visitStatus = _str(row?['status']).isEmpty ? 'SCHEDULED' : _str(row?['status']);
+    _visitStatus =
+        _str(row?['status']).isEmpty ? 'SCHEDULED' : _str(row?['status']);
+    _reminderMinutes = widget.reminderMinutes;
   }
 
   @override
@@ -341,7 +471,8 @@ class _AppointmentEditorState extends State<_AppointmentEditor> {
   }
 
   Future<void> _chooseDay({bool follow = false}) async {
-    final first = follow ? DateTime(_at.year, _at.month, _at.day) : DateTime(2000);
+    final first =
+        follow ? DateTime(_at.year, _at.month, _at.day) : DateTime(2000);
     final original = follow ? (_follow ?? first) : _at;
     final chosen = await showDatePicker(
       context: context,
@@ -355,15 +486,18 @@ class _AppointmentEditorState extends State<_AppointmentEditor> {
       if (follow) {
         _follow = chosen;
       } else {
-        _at = DateTime(chosen.year, chosen.month, chosen.day, _at.hour, _at.minute);
-        if (_follow != null && _day(_follow!).compareTo(_day(_at)) < 0) _follow = null;
+        _at = DateTime(
+            chosen.year, chosen.month, chosen.day, _at.hour, _at.minute);
+        if (_follow != null && _day(_follow!).compareTo(_day(_at)) < 0)
+          _follow = null;
       }
       _error = null;
     });
   }
 
   Future<void> _chooseTime() async {
-    final chosen = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(_at));
+    final chosen = await showTimePicker(
+        context: context, initialTime: TimeOfDay.fromDateTime(_at));
     if (chosen == null || !mounted) return;
     setState(() {
       _at = DateTime(_at.year, _at.month, _at.day, chosen.hour, chosen.minute);
@@ -385,17 +519,20 @@ class _AppointmentEditorState extends State<_AppointmentEditor> {
       'appointmentAt': _iso(_at),
       'followUpDate': _follow == null ? null : _day(_follow!),
       'status': _visitStatus,
+      'reminderMinutes': _reminderMinutes,
     });
   }
 
-  Widget _field(TextEditingController controller, String label, int limit, {bool required = false, int lines = 1}) {
+  Widget _field(TextEditingController controller, String label, int limit,
+      {bool required = false, int lines = 1}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: TextFormField(
         controller: controller,
         maxLength: limit,
         maxLines: lines,
-        decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+        decoration: InputDecoration(
+            labelText: label, border: const OutlineInputBorder()),
         validator: (value) {
           final text = value?.trim() ?? '';
           if (required && text.isEmpty) return 'Enter doctor name.';
@@ -409,7 +546,8 @@ class _AppointmentEditorState extends State<_AppointmentEditor> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(widget.record == null ? 'Add appointment' : 'Edit appointment'),
+      title:
+          Text(widget.record == null ? 'Add appointment' : 'Edit appointment'),
       scrollable: true,
       content: Form(
         key: _key,
@@ -427,21 +565,28 @@ class _AppointmentEditorState extends State<_AppointmentEditor> {
             OutlinedButton.icon(
               onPressed: _chooseTime,
               icon: const Icon(Icons.access_time),
-              label: Text('Time: ${TimeOfDay.fromDateTime(_at).format(context)} IST'),
+              label: Text(
+                  'Time: ${TimeOfDay.fromDateTime(_at).format(context)} IST'),
             ),
             const SizedBox(height: 8),
             _field(_reason, 'Reason for visit (optional)', 250, lines: 2),
-            _field(_notes, 'Notes / questions for doctor (optional)', 1000, lines: 3),
-            const Text('Follow-up (optional)', style: TextStyle(fontWeight: FontWeight.w600)),
+            _field(_notes, 'Notes / questions for doctor (optional)', 1000,
+                lines: 3),
+            const Text('Follow-up (optional)',
+                style: TextStyle(fontWeight: FontWeight.w600)),
             OutlinedButton.icon(
               onPressed: () => _chooseDay(follow: true),
               icon: const Icon(Icons.event_repeat),
-              label: Text(_follow == null ? 'Choose follow-up date' : _day(_follow!)),
+              label: Text(
+                  _follow == null ? 'Choose follow-up date' : _day(_follow!)),
             ),
             if (_follow != null)
-              TextButton(onPressed: () => setState(() => _follow = null), child: const Text('Clear follow-up')),
+              TextButton(
+                  onPressed: () => setState(() => _follow = null),
+                  child: const Text('Clear follow-up')),
             const SizedBox(height: 8),
-            const Text('Visit status', style: TextStyle(fontWeight: FontWeight.w600)),
+            const Text('Visit status',
+                style: TextStyle(fontWeight: FontWeight.w600)),
             DropdownButton<String>(
               value: _visitStatus,
               isExpanded: true,
@@ -453,12 +598,31 @@ class _AppointmentEditorState extends State<_AppointmentEditor> {
                 if (value != null) setState(() => _visitStatus = value);
               },
             ),
-            if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
+            const SizedBox(height: 8),
+            const Text('Remind me',
+                style: TextStyle(fontWeight: FontWeight.w600)),
+            DropdownButton<int>(
+              value: _reminderMinutes ?? 0,
+              isExpanded: true,
+              items: const [
+                DropdownMenuItem(value: 0, child: Text('No reminder')),
+                DropdownMenuItem(value: 15, child: Text('15 minutes before')),
+                DropdownMenuItem(value: 30, child: Text('30 minutes before')),
+                DropdownMenuItem(value: 60, child: Text('1 hour before')),
+                DropdownMenuItem(value: 1440, child: Text('1 day before')),
+              ],
+              onChanged: (value) =>
+                  setState(() => _reminderMinutes = value == 0 ? null : value),
+            ),
+            if (_error != null)
+              Text(_error!, style: const TextStyle(color: Colors.red)),
           ],
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel')),
         FilledButton(onPressed: _submit, child: const Text('Save')),
       ],
     );

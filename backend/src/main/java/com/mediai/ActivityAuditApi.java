@@ -30,6 +30,7 @@ public class ActivityAuditApi {
         LOGIN_SUCCESS,
         ACCOUNT_CREATED,
         MEDICATION_ADDED,
+        MEDICATION_UPDATED,
         MEDICATION_REMOVED,
         DOSE_RECORDED,
         OFFLINE_CONFIRMATION_SYNCED,

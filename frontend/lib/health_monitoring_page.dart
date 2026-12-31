@@ -2,9 +2,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'api.dart';
 
-const _teal = Color(0xFF087F84);
-const _ink = Color(0xFF163A48);
-
 const _types = <String, (String, String, IconData)>{
   'BLOOD_PRESSURE': ('Blood pressure', 'mmHg', Icons.monitor_heart_outlined),
   'BLOOD_GLUCOSE': ('Blood glucose', 'mg/dL', Icons.water_drop_outlined),
@@ -29,7 +26,8 @@ DateTime _istNow() {
 DateTime _dateOnly(DateTime t) => DateTime(t.year, t.month, t.day);
 
 String _pad(int n) => n.toString().padLeft(2, '0');
-String _date(DateTime t) => '${t.year.toString().padLeft(4, '0')}-${_pad(t.month)}-${_pad(t.day)}';
+String _date(DateTime t) =>
+    '${t.year.toString().padLeft(4, '0')}-${_pad(t.month)}-${_pad(t.day)}';
 String _time(DateTime t) => '${_pad(t.hour)}:${_pad(t.minute)}';
 String _shortDate(DateTime t) => '${_pad(t.day)}/${_pad(t.month)}';
 String _localIso(DateTime t) => '${_date(t)}T${_time(t)}:00';
@@ -106,8 +104,8 @@ class _HealthMonitoringPageState extends State<HealthMonitoringPage> {
     final newMeasurements = _rows(result[0]);
     final newLogs = _rows(result[1]);
     // The server returns newest first. Sort explicitly for predictable display.
-    newMeasurements.sort((a, b) =>
-        _text(b['measuredAt']).compareTo(_text(a['measuredAt'])));
+    newMeasurements.sort(
+        (a, b) => _text(b['measuredAt']).compareTo(_text(a['measuredAt'])));
     newLogs.sort((a, b) => _text(b['logDate']).compareTo(_text(a['logDate'])));
     if (!mounted) return;
     setState(() {
@@ -127,7 +125,7 @@ class _HealthMonitoringPageState extends State<HealthMonitoringPage> {
     try {
       await fetch();
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) setState(() => error = userError(e));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -151,11 +149,12 @@ class _HealthMonitoringPageState extends State<HealthMonitoringPage> {
         await fetch();
       } catch (e) {
         if (mounted) {
-          setState(() => error = 'Change saved, but refresh failed: $e');
+          setState(() =>
+              error = 'Change saved, but refresh failed: ${userError(e)}');
         }
       }
     } catch (e) {
-      message('Unable to complete request: $e');
+      message('Unable to complete request: ${userError(e)}');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -242,15 +241,15 @@ class _HealthMonitoringPageState extends State<HealthMonitoringPage> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text('Delete $label?'),
-        content: const Text('This record will be permanently removed.'),
+        content: Text('This record will be permanently removed.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
+            child: Text('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Delete'),
+            child: Text('Delete'),
           ),
         ],
       ),
@@ -260,28 +259,28 @@ class _HealthMonitoringPageState extends State<HealthMonitoringPage> {
   }
 
   Widget panel(Widget child) => Card(
-    elevation: 0,
-    margin: const EdgeInsets.only(bottom: 12),
-    color: Colors.white,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(18),
-      side: const BorderSide(color: Color(0xFFD9E7E9)),
-    ),
-    child: Padding(padding: const EdgeInsets.all(15), child: child),
-  );
+        elevation: 0,
+        margin: const EdgeInsets.only(bottom: 12),
+        color: Theme.of(context).colorScheme.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+        ),
+        child: Padding(padding: const EdgeInsets.all(15), child: child),
+      );
 
   Widget dateFilters() => Wrap(
-    spacing: 8,
-    runSpacing: 6,
-    children: [
-      for (final period in [7, 30, 90])
-        ChoiceChip(
-          label: Text('$period days'),
-          selected: days == period,
-          onSelected: busy ? null : (_) => setState(() => days = period),
-        ),
-    ],
-  );
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          for (final period in [7, 30, 90])
+            ChoiceChip(
+              label: Text('$period days'),
+              selected: days == period,
+              onSelected: busy ? null : (_) => setState(() => days = period),
+            ),
+        ],
+      );
 
   List<_BarReading> measurementBars(List<Map<String, dynamic>> records) {
     return records.take(7).toList().reversed.map((record) {
@@ -301,12 +300,12 @@ class _HealthMonitoringPageState extends State<HealthMonitoringPage> {
         .toList()
         .reversed
         .map((record) {
-          final t = _parse(record['logDate']);
-          return _BarReading(
-            label: t == null ? '' : _shortDate(t),
-            value: (record[dailyTrend] as num).toDouble(),
-          );
-        }).toList();
+      final t = _parse(record['logDate']);
+      return _BarReading(
+        label: t == null ? '' : _shortDate(t),
+        value: (record[dailyTrend] as num).toDouble(),
+      );
+    }).toList();
   }
 
   Widget measurementCard(Map<String, dynamic> record) {
@@ -320,16 +319,20 @@ class _HealthMonitoringPageState extends State<HealthMonitoringPage> {
       children: [
         Row(
           children: [
-            Icon(meta.$3, color: _teal),
+            Icon(meta.$3, color: Theme.of(context).colorScheme.primary),
             const SizedBox(width: 9),
-            Expanded(child: Text(meta.$1, style: const TextStyle(fontWeight: FontWeight.w600))),
+            Expanded(
+                child: Text(meta.$1,
+                    style: TextStyle(fontWeight: FontWeight.w600))),
             PopupMenuButton<String>(
               enabled: !busy && error == null,
               onSelected: (action) {
                 if (action == 'edit') {
                   editMeasurement(record);
                 } else {
-                  confirmDelete('/health-monitoring/measurements/${record['id']}', 'measurement');
+                  confirmDelete(
+                      '/health-monitoring/measurements/${record['id']}',
+                      'measurement');
                 }
               },
               itemBuilder: (_) => const [
@@ -339,65 +342,79 @@ class _HealthMonitoringPageState extends State<HealthMonitoringPage> {
             ),
           ],
         ),
-        Text('$reading ${meta.$2}', style: const TextStyle(
-          color: _ink, fontSize: 25, fontWeight: FontWeight.bold,
-        )),
+        Text('$reading ${meta.$2}',
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurface,
+              fontSize: 25,
+              fontWeight: FontWeight.bold,
+            )),
         const SizedBox(height: 4),
         if (t != null) Text('${_date(t)} · ${_time(t)} IST'),
         if (record['measurementContext'] != null && contextual.isNotEmpty)
           Text(contextual),
         if (_text(record['notes']).isNotEmpty)
-          Padding(padding: const EdgeInsets.only(top: 7), child: Text(_text(record['notes']))),
+          Padding(
+              padding: const EdgeInsets.only(top: 7),
+              child: Text(_text(record['notes']))),
       ],
     ));
   }
 
   Widget metric(String label, dynamic value, String unit) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 4),
-    child: Row(
-      children: [
-        Expanded(child: Text(label)),
-        Text(value == null ? 'Not recorded' : '${_number(value)} $unit',
-            style: const TextStyle(fontWeight: FontWeight.w600)),
-      ],
-    ),
-  );
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            Expanded(child: Text(label)),
+            Text(value == null ? 'Not recorded' : '${_number(value)} $unit',
+                style: TextStyle(fontWeight: FontWeight.w600)),
+          ],
+        ),
+      );
 
   Widget dailyCard(Map<String, dynamic> record) => panel(Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.event_note_outlined, color: _teal),
-          const SizedBox(width: 9),
-          Expanded(child: Text(_text(record['logDate']), style: const TextStyle(
-            fontWeight: FontWeight.bold, fontSize: 17, color: _ink,
-          ))),
-          PopupMenuButton<String>(
-            enabled: !busy && error == null,
-            onSelected: (action) {
-              if (action == 'edit') {
-                editLog(record);
-              } else {
-                confirmDelete('/health-monitoring/daily-logs/${record['logDate']}', 'daily log');
-              }
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'edit', child: Text('Edit')),
-              PopupMenuItem(value: 'delete', child: Text('Delete')),
+          Row(
+            children: [
+              Icon(Icons.event_note_outlined,
+                  color: Theme.of(context).colorScheme.primary),
+              const SizedBox(width: 9),
+              Expanded(
+                  child: Text(_text(record['logDate']),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 17,
+                        color: Theme.of(context).colorScheme.onSurface,
+                      ))),
+              PopupMenuButton<String>(
+                enabled: !busy && error == null,
+                onSelected: (action) {
+                  if (action == 'edit') {
+                    editLog(record);
+                  } else {
+                    confirmDelete(
+                        '/health-monitoring/daily-logs/${record['logDate']}',
+                        'daily log');
+                  }
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'edit', child: Text('Edit')),
+                  PopupMenuItem(value: 'delete', child: Text('Delete')),
+                ],
+              ),
             ],
           ),
+          metric('Sleep', record['sleepHours'], 'hours'),
+          metric('Water', record['waterMl'], 'mL'),
+          metric('Activity', record['activityMinutes'], 'min'),
+          if (_text(record['activityType']).isNotEmpty)
+            Text('Activity: ${record['activityType']}'),
+          if (_text(record['notes']).isNotEmpty)
+            Padding(
+                padding: const EdgeInsets.only(top: 7),
+                child: Text(_text(record['notes']))),
         ],
-      ),
-      metric('Sleep', record['sleepHours'], 'hours'),
-      metric('Water', record['waterMl'], 'mL'),
-      metric('Activity', record['activityMinutes'], 'min'),
-      if (_text(record['activityType']).isNotEmpty)
-        Text('Activity: ${record['activityType']}'),
-      if (_text(record['notes']).isNotEmpty)
-        Padding(padding: const EdgeInsets.only(top: 7), child: Text(_text(record['notes']))),
-    ],
-  ));
+      ));
 
   @override
   Widget build(BuildContext context) {
@@ -410,22 +427,28 @@ class _HealthMonitoringPageState extends State<HealthMonitoringPage> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(20),
         children: [
-          const Text('Health Monitoring', style: TextStyle(
-            fontSize: 26, color: _ink, fontWeight: FontWeight.bold,
-          )),
+          Text('Health Monitoring',
+              style: TextStyle(
+                fontSize: 26,
+                color: Theme.of(context).colorScheme.onSurface,
+                fontWeight: FontWeight.bold,
+              )),
           const SizedBox(height: 6),
-          const Text('Track your manually recorded health readings and daily habits.'),
+          Text(
+              'Track your manually recorded health readings and daily habits.'),
           const SizedBox(height: 16),
           if (busy) const LinearProgressIndicator(),
           if (error != null)
             panel(Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                Text(error!,
+                    style:
+                        TextStyle(color: Theme.of(context).colorScheme.error)),
                 TextButton.icon(
                   onPressed: busy ? null : load,
                   icon: const Icon(Icons.refresh),
-                  label: const Text('Retry'),
+                  label: Text('Retry'),
                 ),
               ],
             )),
@@ -434,12 +457,12 @@ class _HealthMonitoringPageState extends State<HealthMonitoringPage> {
               spacing: 8,
               children: [
                 ChoiceChip(
-                  label: const Text('Measurements'),
+                  label: Text('Measurements'),
                   selected: tab == 'measurements',
                   onSelected: (_) => setState(() => tab = 'measurements'),
                 ),
                 ChoiceChip(
-                  label: const Text('Daily lifestyle'),
+                  label: Text('Daily lifestyle'),
                   selected: tab == 'daily',
                   onSelected: (_) => setState(() => tab = 'daily'),
                 ),
@@ -454,42 +477,50 @@ class _HealthMonitoringPageState extends State<HealthMonitoringPage> {
                 decoration: _decoration('Measurement type'),
                 items: [
                   for (final item in _types.entries)
-                    DropdownMenuItem(value: item.key, child: Text(item.value.$1)),
+                    DropdownMenuItem(
+                        value: item.key, child: Text(item.value.$1)),
                 ],
-                onChanged: busy ? null : (value) {
-                  if (value != null) setState(() => type = value);
-                },
+                onChanged: busy
+                    ? null
+                    : (value) {
+                        if (value != null) setState(() => type = value);
+                      },
               ),
               const SizedBox(height: 12),
               FilledButton.icon(
                 onPressed: canEdit ? () => editMeasurement() : null,
                 icon: const Icon(Icons.add),
-                label: const Text('Add health reading'),
+                label: Text('Add health reading'),
               ),
               const SizedBox(height: 12),
               dateFilters(),
               const SizedBox(height: 12),
-              if (records.isNotEmpty) panel(_TrendChart(
-                title: '${_types[type]!.$1} trend',
-                unit: _types[type]!.$2,
-                readings: measurementBars(records),
-                pressure: type == 'BLOOD_PRESSURE',
-              )),
+              if (records.isNotEmpty)
+                panel(_TrendChart(
+                  title: '${_types[type]!.$1} trend',
+                  unit: _types[type]!.$2,
+                  readings: measurementBars(records),
+                  pressure: type == 'BLOOD_PRESSURE',
+                )),
               const SizedBox(height: 8),
               Text('Measurement history (${records.length})',
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _ink)),
+                  style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: Theme.of(context).colorScheme.onSurface)),
               const SizedBox(height: 10),
               if (records.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 20),
-                  child: Text('No measurements in the selected period. Add your first reading.'),
+                  child: Text(
+                      'No measurements in the selected period. Add your first reading.'),
                 ),
               for (final record in records) measurementCard(record),
             ] else ...[
               FilledButton.icon(
                 onPressed: canEdit ? () => editLog() : null,
                 icon: const Icon(Icons.edit_calendar_outlined),
-                label: const Text('Add or update daily log'),
+                label: Text('Add or update daily log'),
               ),
               const SizedBox(height: 12),
               dateFilters(),
@@ -501,11 +532,14 @@ class _HealthMonitoringPageState extends State<HealthMonitoringPage> {
                 decoration: _decoration('Trend'),
                 items: [
                   for (final item in dailyMetrics.entries)
-                    DropdownMenuItem(value: item.key, child: Text(item.value.$1)),
+                    DropdownMenuItem(
+                        value: item.key, child: Text(item.value.$1)),
                 ],
-                onChanged: busy ? null : (value) {
-                  if (value != null) setState(() => dailyTrend = value);
-                },
+                onChanged: busy
+                    ? null
+                    : (value) {
+                        if (value != null) setState(() => dailyTrend = value);
+                      },
               ),
               const SizedBox(height: 12),
               if (dailyBars(daily).isNotEmpty)
@@ -514,18 +548,23 @@ class _HealthMonitoringPageState extends State<HealthMonitoringPage> {
                   unit: dailyMetrics[dailyTrend]!.$2,
                   readings: dailyBars(daily),
                 )),
-              Text('Daily log history (${daily.length})', style: const TextStyle(
-                fontSize: 18, fontWeight: FontWeight.bold, color: _ink,
-              )),
+              Text('Daily log history (${daily.length})',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: Theme.of(context).colorScheme.onSurface,
+                  )),
               const SizedBox(height: 10),
               if (daily.isEmpty)
-                const Padding(padding: EdgeInsets.symmetric(vertical: 20), child: Text(
-                  'No daily logs in the selected period.',
-                )),
+                const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 20),
+                    child: Text(
+                      'No daily logs in the selected period.',
+                    )),
               for (final record in daily) dailyCard(record),
             ],
             const SizedBox(height: 16),
-            const Text(
+            Text(
               'Recorded values are user-reported and are not medical diagnoses. '
               'Use fictional information for prototype testing.',
               style: TextStyle(fontSize: 12, color: Color(0xFF526B73)),
@@ -558,40 +597,49 @@ class _TrendChart extends StatelessWidget {
   final List<_BarReading> readings;
   final bool pressure;
 
-  Widget bar(double value, double maximum, Color color) => ClipRRect(
-    borderRadius: BorderRadius.circular(6),
-    child: Container(
-      height: 10,
-      color: const Color(0xFFE8EFF0),
-      child: FractionallySizedBox(
-        alignment: Alignment.centerLeft,
-        widthFactor: (value / maximum).clamp(0.0, 1.0).toDouble(),
-        heightFactor: 1,
-        child: ColoredBox(color: color),
-      ),
-    ),
-  );
+  Widget bar(BuildContext context, double value, double maximum, Color color) =>
+      ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          height: 10,
+          color: Theme.of(context).colorScheme.secondaryContainer,
+          child: FractionallySizedBox(
+            alignment: Alignment.centerLeft,
+            widthFactor: (value / maximum).clamp(0.0, 1.0).toDouble(),
+            heightFactor: 1,
+            child: ColoredBox(color: color),
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
     double maximum = 1;
     for (final reading in readings) {
-      maximum = math.max(maximum, math.max(reading.value, reading.second ?? 0.0)).toDouble();
+      maximum = math
+          .max(maximum, math.max(reading.value, reading.second ?? 0.0))
+          .toDouble();
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: _ink)),
+        Text(title,
+            style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+                color: Theme.of(context).colorScheme.onSurface)),
         const SizedBox(height: 4),
         Text('Latest ${readings.length} recorded values · $unit'),
-        if (pressure) const Padding(
-          padding: EdgeInsets.only(top: 6),
-          child: Text('Teal: systolic · Blue: diastolic', style: TextStyle(fontSize: 12)),
-        ),
+        if (pressure)
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text('Teal: systolic · Blue: diastolic',
+                style: TextStyle(fontSize: 12)),
+          ),
         const SizedBox(height: 14),
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          const Text('0', style: TextStyle(fontSize: 11)),
-          Text('${_number(maximum)} $unit', style: const TextStyle(fontSize: 11)),
+          Text('0', style: TextStyle(fontSize: 11)),
+          Text('${_number(maximum)} $unit', style: TextStyle(fontSize: 11)),
         ]),
         for (final reading in readings)
           Padding(
@@ -600,23 +648,27 @@ class _TrendChart extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(children: [
-                  Expanded(child: Text(reading.label, style: const TextStyle(fontSize: 12))),
+                  Expanded(
+                      child:
+                          Text(reading.label, style: TextStyle(fontSize: 12))),
                   Text(
                     '${_number(reading.value)}'
                     '${reading.second == null ? '' : '/${_number(reading.second)}'}',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+                    style: TextStyle(fontWeight: FontWeight.w600),
                   ),
                 ]),
                 const SizedBox(height: 4),
-                bar(reading.value, maximum, _teal),
+                bar(context, reading.value, maximum,
+                    Theme.of(context).colorScheme.primary),
                 if (reading.second != null) ...[
                   const SizedBox(height: 4),
-                  bar(reading.second!, maximum, const Color(0xFF2563EB)),
+                  bar(context, reading.second!, maximum,
+                      Theme.of(context).colorScheme.secondary),
                 ],
               ],
             ),
           ),
-        const Text('Chart scale uses recorded values, not clinical target ranges.',
+        Text('Chart scale uses recorded values, not clinical target ranges.',
             style: TextStyle(fontSize: 11, color: Color(0xFF526B73))),
       ],
     );
@@ -671,7 +723,9 @@ class _MeasurementEditorState extends State<_MeasurementEditor> {
     final v = value?.trim() ?? '';
     final parsed = double.tryParse(v);
     if (!RegExp(r'^\d{1,7}(\.\d{1,2})?$').hasMatch(v) ||
-        parsed == null || !parsed.isFinite || parsed <= 0) {
+        parsed == null ||
+        !parsed.isFinite ||
+        parsed <= 0) {
       return 'Enter a positive number (up to 2 decimal places).';
     }
     return null;
@@ -689,8 +743,12 @@ class _MeasurementEditorState extends State<_MeasurementEditor> {
     );
     if (selected == null || !mounted) return;
     setState(() => measuredAt = DateTime(
-      selected.year, selected.month, selected.day, measuredAt.hour, measuredAt.minute,
-    ));
+          selected.year,
+          selected.month,
+          selected.day,
+          measuredAt.hour,
+          measuredAt.minute,
+        ));
   }
 
   Future<void> pickTime() async {
@@ -700,24 +758,30 @@ class _MeasurementEditorState extends State<_MeasurementEditor> {
     );
     if (selected == null || !mounted) return;
     setState(() => measuredAt = DateTime(
-      measuredAt.year, measuredAt.month, measuredAt.day, selected.hour, selected.minute,
-    ));
+          measuredAt.year,
+          measuredAt.month,
+          measuredAt.day,
+          selected.hour,
+          selected.minute,
+        ));
   }
 
   void submit() {
     if (form.currentState?.validate() != true) return;
     if (measuredAt.isAfter(_istNow().add(const Duration(minutes: 1)))) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Measurement time cannot be in the future.')),
+        const SnackBar(
+            content: Text('Measurement time cannot be in the future.')),
       );
       return;
     }
     Navigator.pop(context, <String, dynamic>{
       'measurementType': type,
       'primaryValue': double.parse(primary.text.trim()),
-      'secondaryValue': type == 'BLOOD_PRESSURE'
-          ? double.parse(secondary.text.trim()) : null,
-      'measurementContext': type == 'BLOOD_GLUCOSE' ? _optional(glucoseContext) : null,
+      'secondaryValue':
+          type == 'BLOOD_PRESSURE' ? double.parse(secondary.text.trim()) : null,
+      'measurementContext':
+          type == 'BLOOD_GLUCOSE' ? _optional(glucoseContext) : null,
       'measuredAt': _localIso(measuredAt),
       'notes': _optional(notes.text),
     });
@@ -729,7 +793,8 @@ class _MeasurementEditorState extends State<_MeasurementEditor> {
     final meta = _types[type]!;
     return AlertDialog(
       scrollable: true,
-      title: Text(widget.record == null ? 'Add health reading' : 'Edit health reading'),
+      title: Text(
+          widget.record == null ? 'Add health reading' : 'Edit health reading'),
       content: SizedBox(
         width: 340,
         child: Form(
@@ -744,7 +809,8 @@ class _MeasurementEditorState extends State<_MeasurementEditor> {
                 decoration: _decoration('Measurement'),
                 items: [
                   for (final item in _types.entries)
-                    DropdownMenuItem(value: item.key, child: Text(item.value.$1)),
+                    DropdownMenuItem(
+                        value: item.key, child: Text(item.value.$1)),
                 ],
                 onChanged: (value) {
                   if (value == null || value == type) return;
@@ -759,15 +825,18 @@ class _MeasurementEditorState extends State<_MeasurementEditor> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: primary,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: _decoration(pressure ? 'Systolic (upper)' : meta.$1, suffix: meta.$2),
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: _decoration(pressure ? 'Systolic (upper)' : meta.$1,
+                    suffix: meta.$2),
                 validator: positiveDecimal,
               ),
               if (pressure) ...[
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: secondary,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
                   decoration: _decoration('Diastolic (lower)', suffix: meta.$2),
                   validator: positiveDecimal,
                 ),
@@ -780,9 +849,11 @@ class _MeasurementEditorState extends State<_MeasurementEditor> {
                   decoration: _decoration('Measurement context'),
                   items: [
                     for (final item in _contexts.entries)
-                      DropdownMenuItem(value: item.key, child: Text(item.value)),
+                      DropdownMenuItem(
+                          value: item.key, child: Text(item.value)),
                   ],
-                  onChanged: (value) => setState(() => glucoseContext = value ?? ''),
+                  onChanged: (value) =>
+                      setState(() => glucoseContext = value ?? ''),
                 ),
               ],
               const SizedBox(height: 12),
@@ -808,8 +879,9 @@ class _MeasurementEditorState extends State<_MeasurementEditor> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(onPressed: submit, child: const Text('Save reading')),
+        TextButton(
+            onPressed: () => Navigator.pop(context), child: Text('Cancel')),
+        FilledButton(onPressed: submit, child: Text('Save reading')),
       ],
     );
   }
@@ -858,7 +930,10 @@ class _DailyLogEditorState extends State<_DailyLogEditor> {
     if (value.isEmpty) return null;
     final parsed = double.tryParse(value);
     if (!RegExp(r'^\d{1,2}(\.\d)?$').hasMatch(value) ||
-        parsed == null || !parsed.isFinite || parsed < 0 || parsed > 24) {
+        parsed == null ||
+        !parsed.isFinite ||
+        parsed < 0 ||
+        parsed > 24) {
       return 'Enter 0–24 hours, with up to one decimal.';
     }
     return null;
@@ -869,7 +944,9 @@ class _DailyLogEditorState extends State<_DailyLogEditor> {
     if (value.isEmpty) return null;
     final parsed = int.tryParse(value);
     if (!RegExp(r'^\d+$').hasMatch(value) ||
-        parsed == null || parsed < 0 || parsed > max) {
+        parsed == null ||
+        parsed < 0 ||
+        parsed > max) {
       return 'Enter a whole number from 0 to $max.';
     }
     return null;
@@ -886,7 +963,8 @@ class _DailyLogEditorState extends State<_DailyLogEditor> {
     };
     if (payload.values.every((value) => value == null)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter at least one daily health detail.')),
+        const SnackBar(
+            content: Text('Enter at least one daily health detail.')),
       );
       return;
     }
@@ -897,7 +975,9 @@ class _DailyLogEditorState extends State<_DailyLogEditor> {
   Widget build(BuildContext context) {
     return AlertDialog(
       scrollable: true,
-      title: Text(widget.record == null ? 'Add daily health log' : 'Edit daily health log'),
+      title: Text(widget.record == null
+          ? 'Add daily health log'
+          : 'Edit daily health log'),
       content: SizedBox(
         width: 340,
         child: Form(
@@ -906,13 +986,15 @@ class _DailyLogEditorState extends State<_DailyLogEditor> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(widget.date, style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text(widget.date, style: TextStyle(fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
-              const Text('All fields are optional. Enter your actual recorded values.'),
+              Text(
+                  'All fields are optional. Enter your actual recorded values.'),
               const SizedBox(height: 12),
               TextFormField(
                 controller: sleep,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
                 decoration: _decoration('Sleep duration', suffix: 'hours'),
                 validator: validateSleep,
               ),
@@ -931,7 +1013,7 @@ class _DailyLogEditorState extends State<_DailyLogEditor> {
                 validator: (v) => validateInteger(v, 1440),
               ),
               const SizedBox(height: 12),
-              const Text('Activity type (optional)'),
+              Text('Activity type (optional)'),
               const SizedBox(height: 6),
               ValueListenableBuilder<TextEditingValue>(
                 valueListenable: activityType,
@@ -939,7 +1021,13 @@ class _DailyLogEditorState extends State<_DailyLogEditor> {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    for (final option in ['Walking', 'Yoga', 'Cycling', 'Exercise', 'Other'])
+                    for (final option in [
+                      'Walking',
+                      'Yoga',
+                      'Cycling',
+                      'Exercise',
+                      'Other'
+                    ])
                       ChoiceChip(
                         label: Text(option),
                         selected: value.text == option,
@@ -966,8 +1054,9 @@ class _DailyLogEditorState extends State<_DailyLogEditor> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(onPressed: submit, child: const Text('Save log')),
+        TextButton(
+            onPressed: () => Navigator.pop(context), child: Text('Cancel')),
+        FilledButton(onPressed: submit, child: Text('Save log')),
       ],
     );
   }

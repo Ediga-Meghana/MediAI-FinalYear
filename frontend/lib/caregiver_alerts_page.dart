@@ -1,10 +1,6 @@
 import 'package:flutter/material.dart';
 import 'api.dart';
 
-const _teal = Color(0xFF087F84);
-const _ink = Color(0xFF163A48);
-const _muted = Color(0xFF526B73);
-
 class CaregiverAlertsPage extends StatefulWidget {
   final Api api;
 
@@ -50,7 +46,7 @@ class _CaregiverAlertsPageState extends State<CaregiverAlertsPage> {
       if (mounted) {
         setState(() {
           _data = null;
-          _error = e.toString();
+          _error = userError(e);
         });
       }
     } finally {
@@ -61,7 +57,10 @@ class _CaregiverAlertsPageState extends State<CaregiverAlertsPage> {
   List<Map<String, dynamic>> _items(String key) {
     final value = _data?[key];
     return value is List
-        ? value.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList()
+        ? value
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList()
         : [];
   }
 
@@ -73,13 +72,13 @@ class _CaregiverAlertsPageState extends State<CaregiverAlertsPage> {
   }
 
   String _unit(dynamic value) => switch (value?.toString().toUpperCase()) {
-    'TABLET' => 'tablets',
-    'CAPSULE' => 'capsules',
-    'ML' => 'mL',
-    'DROP' => 'drops',
-    'PUFF' => 'puffs',
-    _ => 'units',
-  };
+        'TABLET' => 'tablets',
+        'CAPSULE' => 'capsules',
+        'ML' => 'mL',
+        'DROP' => 'drops',
+        'PUFF' => 'puffs',
+        _ => 'units',
+      };
 
   Widget _summary(String label, String count, IconData icon, Color color) {
     return Expanded(
@@ -97,7 +96,10 @@ class _CaregiverAlertsPageState extends State<CaregiverAlertsPage> {
             Text(count,
                 style: TextStyle(
                     fontSize: 25, fontWeight: FontWeight.bold, color: color)),
-            Text(label, style: const TextStyle(fontSize: 12, color: _ink)),
+            Text(label,
+                style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.onSurface)),
           ],
         ),
       ),
@@ -105,11 +107,14 @@ class _CaregiverAlertsPageState extends State<CaregiverAlertsPage> {
   }
 
   Widget _heading(String title) => Padding(
-    padding: const EdgeInsets.only(top: 18, bottom: 12),
-    child: Text(title, style: const TextStyle(
-      fontSize: 19, fontWeight: FontWeight.bold, color: _ink,
-    )),
-  );
+        padding: const EdgeInsets.only(top: 18, bottom: 12),
+        child: Text(title,
+            style: TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.bold,
+              color: Theme.of(context).colorScheme.onSurface,
+            )),
+      );
 
   Widget _alert(
     Map<String, dynamic> item, {
@@ -118,55 +123,70 @@ class _CaregiverAlertsPageState extends State<CaregiverAlertsPage> {
     required String details,
     required IconData icon,
     required Color color,
-  }) => Card(
-    elevation: 0,
-    color: Colors.white,
-    margin: const EdgeInsets.only(bottom: 12),
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(18),
-      side: const BorderSide(color: Color(0xFFD9E7E9)),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: color),
+  }) =>
+      Card(
+        elevation: 0,
+        color: Theme.of(context).colorScheme.surface,
+        margin: const EdgeInsets.only(bottom: 12),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: color),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        style: TextStyle(
+                          color: color,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                        )),
+                    const SizedBox(height: 7),
+                    Text(item['patientName']?.toString() ?? 'Patient',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurface,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 17,
+                        )),
+                    const SizedBox(height: 4),
+                    Text(item['medicationName']?.toString() ?? 'Medicine',
+                        style: TextStyle(
+                            color: Theme.of(context).colorScheme.onSurface,
+                            fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 7),
+                    Text(description,
+                        style: TextStyle(
+                            color:
+                                Theme.of(context).colorScheme.onSurfaceVariant,
+                            height: 1.4)),
+                    const SizedBox(height: 8),
+                    Text(details,
+                        style: TextStyle(
+                            color:
+                                Theme.of(context).colorScheme.onSurfaceVariant,
+                            fontSize: 12)),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: TextStyle(
-                  color: color, fontWeight: FontWeight.bold, fontSize: 15,
-                )),
-                const SizedBox(height: 7),
-                Text(item['patientName']?.toString() ?? 'Patient',
-                    style: const TextStyle(
-                      color: _ink, fontWeight: FontWeight.bold, fontSize: 17,
-                    )),
-                const SizedBox(height: 4),
-                Text(item['medicationName']?.toString() ?? 'Medicine',
-                    style: const TextStyle(
-                        color: _ink, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 7),
-                Text(description, style: const TextStyle(color: _muted, height: 1.4)),
-                const SizedBox(height: 8),
-                Text(details, style: const TextStyle(color: _muted, fontSize: 12)),
-              ],
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -174,12 +194,12 @@ class _CaregiverAlertsPageState extends State<CaregiverAlertsPage> {
     final unconfirmed = _items('unconfirmedDoses');
     final lowStock = _items('lowStockMedicines');
 
+    final colors = Theme.of(context).colorScheme;
     return Scaffold(
-      backgroundColor: const Color(0xFFF1F7F7),
       appBar: AppBar(
-        title: const Text('Caregiver Alerts'),
-        backgroundColor: _teal,
-        foregroundColor: Colors.white,
+        title: Text('Caregiver Alerts'),
+        backgroundColor: colors.surface,
+        foregroundColor: colors.onSurface,
         actions: [
           IconButton(
             tooltip: 'Refresh alerts',
@@ -197,44 +217,51 @@ class _CaregiverAlertsPageState extends State<CaregiverAlertsPage> {
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [_teal, Color(0xFF075A67)],
-                ),
+                color: colors.primaryContainer,
                 borderRadius: BorderRadius.circular(20),
               ),
-              child: const Column(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Icon(Icons.notifications_active_outlined,
-                      color: Colors.white, size: 35),
+                      color: colors.onPrimaryContainer, size: 35),
                   SizedBox(height: 12),
-                  Text('Care Overview', style: TextStyle(
-                    fontSize: 25, fontWeight: FontWeight.bold, color: Colors.white,
-                  )),
+                  Text('Care Overview',
+                      style: TextStyle(
+                        fontSize: 25,
+                        fontWeight: FontWeight.bold,
+                        color: colors.onPrimaryContainer,
+                      )),
                   SizedBox(height: 6),
-                  Text('Medication records and supplies for connected patients.',
-                      style: TextStyle(color: Colors.white70)),
+                  Text(
+                      'Medication records and supplies for connected patients.',
+                      style: TextStyle(
+                          color: colors.onPrimaryContainer
+                              .withValues(alpha: 0.8))),
                 ],
               ),
             ),
             if (_busy)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.only(top: 14),
-                child: LinearProgressIndicator(color: _teal),
+                child: LinearProgressIndicator(
+                    color: Theme.of(context).colorScheme.primary),
               ),
             if (_error != null) ...[
               const SizedBox(height: 16),
-              Text(_error!, style: const TextStyle(color: Colors.red)),
+              Text(_error!, style: TextStyle(color: Colors.red)),
               TextButton.icon(
                 onPressed: _busy ? null : _loadAlerts,
                 icon: const Icon(Icons.refresh),
-                label: const Text('Try again'),
+                label: Text('Try again'),
               ),
             ],
             if (_data != null) ...[
               const SizedBox(height: 16),
               Text('Connected patients: ${_data?['connectedPatients'] ?? 0}',
-                  style: const TextStyle(color: _ink, fontWeight: FontWeight.w600)),
+                  style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurface,
+                      fontWeight: FontWeight.w600)),
               const SizedBox(height: 12),
               Row(
                 children: [
@@ -244,33 +271,42 @@ class _CaregiverAlertsPageState extends State<CaregiverAlertsPage> {
                   _summary('Unconfirmed', '${unconfirmed.length}',
                       Icons.schedule, const Color(0xFFB45309)),
                   const SizedBox(width: 8),
-                  _summary('Low supply', '${lowStock.length}',
-                      Icons.inventory_2_outlined, const Color(0xFF2563EB)),
+                  _summary(
+                      'Low supply',
+                      '${lowStock.length}',
+                      Icons.inventory_2_outlined,
+                      Theme.of(context).colorScheme.tertiary),
                 ],
               ),
               if (missed.isEmpty && unconfirmed.isEmpty && lowStock.isEmpty)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.all(24),
                   child: Column(
                     children: [
-                      Icon(Icons.check_circle_outline, color: _teal, size: 50),
+                      Icon(Icons.check_circle_outline,
+                          color: Theme.of(context).colorScheme.primary,
+                          size: 50),
                       SizedBox(height: 10),
-                      Text('No matching alerts', style: TextStyle(
-                        fontSize: 20, fontWeight: FontWeight.bold,
-                      )),
+                      Text('No matching alerts',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                          )),
                       SizedBox(height: 6),
                       Text('No matching alerts found in the available records.',
-                           textAlign: TextAlign.center),
+                          textAlign: TextAlign.center),
                     ],
                   ),
                 ),
               if (missed.isNotEmpty) ...[
                 _heading('Reported missed doses - 7 days'),
                 for (final item in missed)
-                  _alert(item,
+                  _alert(
+                    item,
                     title: 'Missed medicine',
                     description: 'This dose was recorded as missed.',
-                    details: '${item['doseDate']} at ${item['scheduledTime']} IST',
+                    details:
+                        '${item['doseDate']} at ${item['scheduledTime']} IST',
                     icon: Icons.event_busy_outlined,
                     color: const Color(0xFFB91C1C),
                   ),
@@ -278,10 +314,13 @@ class _CaregiverAlertsPageState extends State<CaregiverAlertsPage> {
               if (unconfirmed.isNotEmpty) ...[
                 _heading('Unconfirmed doses - Today'),
                 for (final item in unconfirmed)
-                  _alert(item,
+                  _alert(
+                    item,
                     title: 'Intake not confirmed',
-                    description: 'The scheduled time has passed, but intake has not been confirmed.',
-                    details: '${item['doseDate']} at ${item['scheduledTime']} IST',
+                    description:
+                        'The scheduled time has passed, but intake has not been confirmed.',
+                    details:
+                        '${item['doseDate']} at ${item['scheduledTime']} IST',
                     icon: Icons.schedule,
                     color: const Color(0xFFB45309),
                   ),
@@ -289,21 +328,25 @@ class _CaregiverAlertsPageState extends State<CaregiverAlertsPage> {
               if (lowStock.isNotEmpty) ...[
                 _heading('Low medicine supply'),
                 for (final item in lowStock)
-                  _alert(item,
+                  _alert(
+                    item,
                     title: 'Low supply',
-                    description: '${_number(item['remainingQuantity'])} ${_unit(item['stockUnit'])} remaining.',
+                    description:
+                        '${_number(item['remainingQuantity'])} ${_unit(item['stockUnit'])} remaining.',
                     details: 'Check the actual medicine supply.',
                     icon: Icons.inventory_2_outlined,
-                    color: const Color(0xFF2563EB),
+                    color: Theme.of(context).colorScheme.tertiary,
                   ),
               ],
               const SizedBox(height: 16),
-              const Text(
+              Text(
                 'Alerts reflect saved records only. Each category shows up to 100 records. '
                 'Unconfirmed does not mean missed. Do not change prescribed treatment '
                 'based on these alerts.',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: _muted, fontSize: 12),
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontSize: 12),
               ),
               const SizedBox(height: 16),
             ],

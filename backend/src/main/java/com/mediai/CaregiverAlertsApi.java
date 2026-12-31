@@ -76,19 +76,13 @@ public class CaregiverAlertsApi {
         return db.queryForList(
                 """
                 SELECT
+                    p.id AS patientId,
                     p.name AS patientName,
 
-                    m.name AS medicationName,
+                    v.name AS medicationName,
 
-                    DATE_FORMAT(
-                        d.dose_date,
-                        '%Y-%m-%d'
-                    ) AS doseDate,
-
-                    TIME_FORMAT(
-                        s.scheduled_time,
-                        '%H:%i'
-                    ) AS scheduledTime,
+                    CAST(d.dose_date AS CHAR(10)) AS doseDate,
+                    SUBSTRING(CAST(s.scheduled_time AS CHAR(8)), 1, 5) AS scheduledTime,
 
                     'MISSED' AS alertType
 
@@ -99,16 +93,21 @@ public class CaregiverAlertsApi {
 
                 JOIN medications m
                     ON m.patient_id = p.id
-
                 JOIN medication_schedules s
                     ON s.medication_id = m.id
-
                 JOIN dose_logs d
                     ON d.schedule_id = s.id
+                JOIN medication_detail_versions v
+                    ON v.medication_id=m.id
+                    AND v.effective_from<=d.dose_date
+                    AND (v.effective_until IS NULL OR v.effective_until>d.dose_date)
 
                 WHERE c.caregiver_id = ?
 
                     AND d.status = 'MISSED'
+
+                    AND s.effective_from <= d.dose_date
+                    AND (s.effective_until IS NULL OR s.effective_until > d.dose_date)
 
                     AND d.dose_date BETWEEN ? AND ?
 
@@ -135,19 +134,13 @@ public class CaregiverAlertsApi {
         return db.queryForList(
                 """
                 SELECT
+                    p.id AS patientId,
                     p.name AS patientName,
 
                     m.name AS medicationName,
 
-                    DATE_FORMAT(
-                        ?,
-                        '%Y-%m-%d'
-                    ) AS doseDate,
-
-                    TIME_FORMAT(
-                        s.scheduled_time,
-                        '%H:%i'
-                    ) AS scheduledTime,
+                    CAST(? AS CHAR(10)) AS doseDate,
+                    SUBSTRING(CAST(s.scheduled_time AS CHAR(8)), 1, 5) AS scheduledTime,
 
                     'UNCONFIRMED' AS alertType
 
@@ -161,6 +154,8 @@ public class CaregiverAlertsApi {
 
                 JOIN medication_schedules s
                     ON s.medication_id = m.id
+                    AND s.effective_from <= ?
+                    AND (s.effective_until IS NULL OR s.effective_until > ?)
 
                 LEFT JOIN dose_logs d
                     ON d.schedule_id = s.id
@@ -183,6 +178,8 @@ public class CaregiverAlertsApi {
 
                 today,
                 today,
+                today,
+                today,
                 caregiverId,
                 today,
                 now.toLocalTime()
@@ -197,6 +194,7 @@ public class CaregiverAlertsApi {
         return db.queryForList(
                 """
                 SELECT
+                    p.id AS patientId,
                     p.name AS patientName,
 
                     m.name AS medicationName,

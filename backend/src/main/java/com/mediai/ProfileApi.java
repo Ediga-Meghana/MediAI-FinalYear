@@ -181,6 +181,47 @@ public class ProfileApi {
     ) {
     }
 
+    private static String normalizeEmergencyPhone(String raw) {
+        String compact = raw.replaceAll("[\\s()-]", "");
+        if (!compact.matches("\\+?[0-9]+")) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Invalid emergency contact phone number");
+        }
+
+        if (compact.startsWith("+")) {
+            String digits = compact.substring(1);
+            if (digits.startsWith("91")) {
+                String national = digits.substring(2);
+                if (national.length() == 10 && national.matches("^[6-9].*")) {
+                    return "+91" + national;
+                }
+                if (national.matches("^(11|20|22|33|40|44|79|80)[0-9]{6,8}$")) {
+                    return "+91" + national;
+                }
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Invalid emergency contact phone number");
+            }
+            if (!digits.startsWith("0") && digits.length() >= 7 && digits.length() <= 15) {
+                return "+" + digits;
+            }
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Invalid emergency contact phone number");
+        }
+
+        if (compact.length() == 10 && compact.matches("^[6-9].*")) {
+            return "+91" + compact;
+        }
+        if (compact.matches("^0[1-9][0-9]{8,10}$")) {
+            return compact;
+        }
+        throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Invalid emergency contact phone number");
+    }
+
     private record Owner(
             String id,
             String name,
@@ -532,6 +573,12 @@ public class ProfileApi {
 
         Owner patient = requirePatient(jwt);
 
+        String phoneNumber = normalizeEmergencyPhone(contact.phoneNumber());
+        String alternatePhone = contact.alternatePhone() == null
+                || contact.alternatePhone().isBlank()
+                ? null
+                : normalizeEmergencyPhone(contact.alternatePhone());
+
         lockOwner(patient.id());
 
         String contactId = UUID.randomUUID().toString();
@@ -566,8 +613,8 @@ public class ProfileApi {
                 patient.id(),
                 contact.contactName().trim(),
                 contact.relationship(),
-                contact.phoneNumber().trim(),
-                contact.alternatePhone(),
+                phoneNumber,
+                alternatePhone,
                 contact.primaryContact());
 
         return Map.of(
@@ -585,6 +632,12 @@ public class ProfileApi {
             @Valid @RequestBody EmergencyContact contact) {
 
         Owner patient = requirePatient(jwt);
+
+        String phoneNumber = normalizeEmergencyPhone(contact.phoneNumber());
+        String alternatePhone = contact.alternatePhone() == null
+                || contact.alternatePhone().isBlank()
+                ? null
+                : normalizeEmergencyPhone(contact.alternatePhone());
 
         lockOwner(patient.id());
 
@@ -628,8 +681,8 @@ public class ProfileApi {
                 """,
                 contact.contactName().trim(),
                 contact.relationship(),
-                contact.phoneNumber().trim(),
-                contact.alternatePhone(),
+                phoneNumber,
+                alternatePhone,
                 contact.primaryContact(),
                 id,
                 patient.id());

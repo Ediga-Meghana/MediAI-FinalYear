@@ -2,9 +2,10 @@ package com.mediai;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
+import java.security.GeneralSecurityException;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -54,12 +55,6 @@ public class MedicalDocumentsApi {
             "image/jpeg"
     );
 
-    private final Path root = Path.of(
-            System.getProperty("user.home"),
-            ".mediai",
-            "sprint_documents"
-    ).toAbsolutePath().normalize();
-
     private final JdbcTemplate db;
 
     private static final String SELECT = """
@@ -74,7 +69,10 @@ public class MedicalDocumentsApi {
             WHERE patient_id = ?
             """;
 
-    public MedicalDocumentsApi(JdbcTemplate db) {
+    private final DocumentStorage storage;
+
+    public MedicalDocumentsApi(JdbcTemplate db, DocumentStorage storage) {
+        this.storage = storage;
         this.db = db;
     }
 
@@ -142,23 +140,6 @@ public class MedicalDocumentsApi {
     }
 
     // ================= FILE VALIDATION =================
-
-    private Path file(String id) {
-
-        try {
-            if (!UUID.fromString(id).toString().equals(id)) {
-                throw new IllegalArgumentException();
-            }
-        } catch (IllegalArgumentException e) {
-
-            throw problem(
-                    HttpStatus.NOT_FOUND,
-                    "Document not found."
-            );
-        }
-
-        return root.resolve(id + ".bin");
-    }
 
     private String name(MultipartFile file) {
 
@@ -269,6 +250,7 @@ public class MedicalDocumentsApi {
     @PostMapping(
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE
     )
+    @Transactional
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> upload(
             @AuthenticationPrincipal Jwt jwt,
@@ -315,7 +297,7 @@ public class MedicalDocumentsApi {
 
         String original = name(upload);
 
-        Path target = file(id);
+
 
         byte[] bytes;
 
@@ -352,24 +334,18 @@ public class MedicalDocumentsApi {
 
         try {
 
-            Files.createDirectories(root);
-
-            Files.write(
-                    target,
-                    bytes,
-                    StandardOpenOption.CREATE_NEW,
-                    StandardOpenOption.WRITE
-            );
-
-        } catch (IOException e) {
-
-            throw problem(
-                    HttpStatus.INTERNAL_SERVER_ERROR,
-                    "Could not save the document."
-            );
+            storage.save(patient, id, mime, bytes);
+        } catch (IOException | GeneralSecurityException e) {
+            throw problem(HttpStatus.INTERNAL_SERVER_ERROR, "Could not save the document.");
         }
 
-        try {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) {
+                    try { storage.remove(id); } catch (IOException ignored) { }
+                }
+            }
+        });
 
             db.update(
                     """
@@ -380,9 +356,9 @@ public class MedicalDocumentsApi {
                         original_name,
                         document_type,
                         mime_type,
-                        size_bytes
+                        size_bytes, storage_version
                     )
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, 1)
                     """,
                     id,
                     patient,
@@ -391,16 +367,6 @@ public class MedicalDocumentsApi {
                     mime,
                     bytes.length
             );
-
-        } catch (RuntimeException e) {
-
-            try {
-                Files.deleteIfExists(target);
-            } catch (IOException ignored) {
-            }
-
-            throw e;
-        }
 
         return owned(patient, id);
     }
@@ -412,12 +378,13 @@ public class MedicalDocumentsApi {
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable String id) {
 
+        String patient = patient(jwt);
         Map<String, Object> row = owned(
-                patient(jwt),
+                patient,
                 id
         );
 
-        Path path = file(id);
+
 
         String mime = row.get("mimeType").toString();
 
@@ -431,16 +398,10 @@ public class MedicalDocumentsApi {
 
         try {
 
-            if (!Files.isRegularFile(path)
-                    || Files.size(path) > LIMIT) {
-
-                throw problem(
-                        HttpStatus.NOT_FOUND,
-                        "Document file is unavailable."
-                );
-            }
-
-            byte[] bytes = Files.readAllBytes(path);
+            int version = db.queryForObject(
+                    "SELECT storage_version FROM medical_documents WHERE id=? AND patient_id=?",
+                    Integer.class, id, patient);
+            byte[] bytes = storage.read(patient, id, mime, version);
 
             if (bytes.length == 0 || bytes.length > LIMIT) {
 
@@ -476,7 +437,7 @@ public class MedicalDocumentsApi {
 
                     .body(bytes);
 
-        } catch (IOException e) {
+        } catch (IOException | GeneralSecurityException e) {
 
             throw problem(
                     HttpStatus.NOT_FOUND,
@@ -487,6 +448,7 @@ public class MedicalDocumentsApi {
 
     // ================= DELETE DOCUMENT =================
 
+    @Transactional
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(
@@ -495,29 +457,12 @@ public class MedicalDocumentsApi {
 
         String patient = patient(jwt);
 
-        owned(patient, id);
-
-        try {
-
-            Files.deleteIfExists(file(id));
-
-        } catch (IOException e) {
-
-            throw problem(
-                    HttpStatus.INTERNAL_SERVER_ERROR,
-                    "Could not delete stored file. Try again."
-            );
+        // Queue the stored canonical ID even on case-insensitive MySQL collations.
+        String canonicalId = owned(patient, id).get("id").toString();
+        if (db.update("DELETE FROM medical_documents WHERE patient_id=? AND id=?", patient, canonicalId) != 1) {
+            throw problem(HttpStatus.NOT_FOUND, "Document not found.");
         }
-
-        db.update(
-                """
-                DELETE FROM medical_documents
-                WHERE patient_id = ?
-                AND id = ?
-                """,
-                patient,
-                id
-        );
+        db.update("INSERT INTO document_cleanup (document_id) VALUES (?)", canonicalId);
     }
 }
 
@@ -533,7 +478,7 @@ class MedicalDocumentMultipartConfig {
                 "",
                 MedicalDocumentsApi.LIMIT,
                 6L * 1024 * 1024,
-                0
+                (int) MedicalDocumentsApi.LIMIT
         );
     }
 }

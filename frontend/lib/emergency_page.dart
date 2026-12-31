@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
+import 'phone_validation.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 
 const _emergencyRed = Color(0xFFB91C1C);
-const _teal = Color(0xFF087F84);
-const _ink = Color(0xFF163A48);
 
 class EmergencyPage extends StatefulWidget {
   final Api api;
@@ -48,7 +47,7 @@ class _EmergencyPageState extends State<EmergencyPage> {
         setState(() => _data = Map<String, dynamic>.from(result));
       }
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = userError(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -57,14 +56,22 @@ class _EmergencyPageState extends State<EmergencyPage> {
   List<Map<String, dynamic>> get _contacts {
     final value = _data?['emergencyContacts'];
     return value is List
-        ? value.whereType<Map>().map((entry) => Map<String, dynamic>.from(entry)).toList()
+        ? value
+            .whereType<Map>()
+            .map((entry) => Map<String, dynamic>.from(entry))
+            .toList()
         : [];
   }
 
   Map<String, dynamic> get _profile {
     final root = _data;
     if (root == null) return {};
-    for (final key in ['profile', 'healthProfile', 'medicalProfile', 'personal']) {
+    for (final key in [
+      'profile',
+      'healthProfile',
+      'medicalProfile',
+      'personal'
+    ]) {
       final value = root[key];
       if (value is Map) return Map<String, dynamic>.from(value);
     }
@@ -79,12 +86,6 @@ class _EmergencyPageState extends State<EmergencyPage> {
   bool _primary(dynamic value) =>
       value == true || value == 1 || value == '1' || value == 'true';
 
-  // Accept ordinary phone numbers, not USSD or arbitrary URLs.
-  String? _normalisePhone(String raw) {
-    final phone = raw.replaceAll(RegExp(r'[\s()\-]'), '');
-    return RegExp(r'^\+?[0-9]{3,15}$').hasMatch(phone) ? phone : null;
-  }
-
   void _notice(String text) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
@@ -92,9 +93,10 @@ class _EmergencyPageState extends State<EmergencyPage> {
 
   // Opens the system phone app; does not initiate a call.
   Future<void> _openDialer(String raw) async {
-    final phone = _normalisePhone(raw);
+    final phone = raw == '112' ? '112' : normalizeEmergencyPhone(raw);
     if (phone == null) {
-      _notice('Invalid saved phone number. Please update it in Health Profile.');
+      _notice(
+          'Invalid saved phone number. Please update it in Health Profile.');
       return;
     }
 
@@ -112,22 +114,25 @@ class _EmergencyPageState extends State<EmergencyPage> {
   }
 
   Widget _panel(Widget child) => Card(
-    elevation: 0,
-    color: Colors.white,
-    margin: const EdgeInsets.only(bottom: 12),
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(18),
-      side: const BorderSide(color: Color(0xFFD9E7E9)),
-    ),
-    child: Padding(padding: const EdgeInsets.all(16), child: child),
-  );
+        elevation: 0,
+        color: Theme.of(context).colorScheme.surface,
+        margin: const EdgeInsets.only(bottom: 12),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+        ),
+        child: Padding(padding: const EdgeInsets.all(16), child: child),
+      );
 
   Widget _heading(String text) => Padding(
-    padding: const EdgeInsets.only(top: 18, bottom: 10),
-    child: Text(text, style: const TextStyle(
-      color: _ink, fontSize: 20, fontWeight: FontWeight.bold,
-    )),
-  );
+        padding: const EdgeInsets.only(top: 18, bottom: 10),
+        child: Text(text,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurface,
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+            )),
+      );
 
   Widget _contact(Map<String, dynamic> contact) {
     final name = _text(contact['contactName'], fallback: 'Emergency contact');
@@ -141,23 +146,30 @@ class _EmergencyPageState extends State<EmergencyPage> {
         children: [
           Row(
             children: [
-              const CircleAvatar(
-                backgroundColor: Color(0xFFDDEFEF),
-                child: Icon(Icons.person_outline, color: _teal),
+              CircleAvatar(
+                backgroundColor:
+                    Theme.of(context).colorScheme.secondaryContainer,
+                child: Icon(Icons.person_outline,
+                    color: Theme.of(context).colorScheme.primary),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(name, style: const TextStyle(
-                      color: _ink, fontSize: 17, fontWeight: FontWeight.bold,
-                    )),
+                    Text(name,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurface,
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                        )),
                     if (relationship.isNotEmpty) Text(relationship),
                     if (_primary(contact['primaryContact']))
-                      const Text('Primary contact', style: TextStyle(
-                        color: _teal, fontWeight: FontWeight.w600,
-                      )),
+                      Text('Primary contact',
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.primary,
+                            fontWeight: FontWeight.w600,
+                          )),
                   ],
                 ),
               ),
@@ -171,7 +183,7 @@ class _EmergencyPageState extends State<EmergencyPage> {
               label: Text('Open dialer: $phone'),
             )
           else
-            const Text('No phone number recorded.'),
+            Text('No phone number recorded.'),
           if (alternate.isNotEmpty)
             TextButton.icon(
               onPressed: () => _openDialer(alternate),
@@ -184,18 +196,20 @@ class _EmergencyPageState extends State<EmergencyPage> {
   }
 
   Widget _fact(String label, String value) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: const TextStyle(
-          color: _ink, fontWeight: FontWeight.bold,
-        )),
-        const SizedBox(height: 4),
-        Text(value),
-      ],
-    ),
-  );
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurface,
+                  fontWeight: FontWeight.bold,
+                )),
+            const SizedBox(height: 4),
+            Text(value),
+          ],
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -218,13 +232,16 @@ class _EmergencyPageState extends State<EmergencyPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const Icon(Icons.emergency_outlined,
-                  color: _emergencyRed, size: 42),
+                    color: _emergencyRed, size: 42),
                 const SizedBox(height: 10),
-                const Text('Emergency assistance', textAlign: TextAlign.center,
-                  style: TextStyle(color: _emergencyRed,
-                    fontSize: 24, fontWeight: FontWeight.bold)),
+                Text('Emergency assistance',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        color: _emergencyRed,
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
-                const Text(
+                Text(
                   'In an emergency in India, call 112 directly. '
                   'Do not wait for MediAI, AI responses or caregiver acknowledgement.',
                   textAlign: TextAlign.center,
@@ -234,10 +251,10 @@ class _EmergencyPageState extends State<EmergencyPage> {
                   onPressed: () => _openDialer('112'),
                   style: FilledButton.styleFrom(backgroundColor: _emergencyRed),
                   icon: const Icon(Icons.phone),
-                  label: const Text('Open emergency dialer (112)'),
+                  label: Text('Open emergency dialer (112)'),
                 ),
                 const SizedBox(height: 8),
-                const Text(
+                Text(
                   'Opens your phone dialer. You must place the call yourself. '
                   'MediAI does not dispatch ambulances.',
                   textAlign: TextAlign.center,
@@ -249,31 +266,35 @@ class _EmergencyPageState extends State<EmergencyPage> {
           _heading('Saved emergency contacts'),
           if (_busy) const LinearProgressIndicator(),
           if (_error != null) ...[
-            Text(_error!, style: const TextStyle(color: _emergencyRed)),
+            Text(_error!, style: TextStyle(color: _emergencyRed)),
             TextButton.icon(
               onPressed: _busy ? null : _load,
               icon: const Icon(Icons.refresh),
-              label: const Text('Reload profile'),
+              label: Text('Reload profile'),
             ),
           ],
           if (_data != null && contacts.isEmpty)
-            _panel(const Text('No emergency contacts saved. Add one in Health Profile.')),
+            _panel(Text(
+                'No emergency contacts saved. Add one in Health Profile.')),
           for (final contact in contacts) _contact(contact),
           OutlinedButton.icon(
             onPressed: widget.onOpenProfile,
             icon: const Icon(Icons.manage_accounts_outlined),
-            label: const Text('Manage contacts in Health Profile'),
+            label: Text('Manage contacts in Health Profile'),
           ),
           if (_data != null) ...[
             _heading('Recorded medical information'),
             _panel(Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _fact('Self-reported conditions', _text(profile['medicalConditions'])),
-                _fact('Medication allergies', _text(profile['medicationAllergies'])),
+                _fact('Self-reported conditions',
+                    _text(profile['medicalConditions'])),
+                _fact('Medication allergies',
+                    _text(profile['medicationAllergies'])),
                 _fact('Food allergies', _text(profile['foodAllergies'])),
-                const Text('Saved patient-reported information, not a clinical assessment.',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF526B73))),
+                Text(
+                    'Saved patient-reported information, not a clinical assessment.',
+                    style: TextStyle(fontSize: 12, color: Color(0xFF526B73))),
               ],
             )),
           ],

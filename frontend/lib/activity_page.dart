@@ -10,8 +10,7 @@ class ActivityPage extends StatefulWidget {
   });
 
   @override
-  State<ActivityPage> createState() =>
-      _ActivityPageState();
+  State<ActivityPage> createState() => _ActivityPageState();
 }
 
 class _ActivityPageState extends State<ActivityPage> {
@@ -54,16 +53,13 @@ class _ActivityPageState extends State<ActivityPage> {
       }
 
       setState(() {
-        events = result
-            .map((item) =>
-                Map<String, dynamic>.from(item))
-            .toList();
+        events = result.map((item) => Map<String, dynamic>.from(item)).toList();
       });
     } catch (e) {
       if (mounted && token == widget.api.token) {
         setState(() {
           events = [];
-          error = e.toString();
+          error = userError(e);
         });
       }
     } finally {
@@ -147,18 +143,14 @@ class _ActivityPageState extends State<ActivityPage> {
     }
 
     final date = parsed.toUtc().add(
-      const Duration(hours: 5, minutes: 30),
-    );
+          const Duration(hours: 5, minutes: 30),
+        );
 
-    String two(int n) =>
-        n.toString().padLeft(2, '0');
+    String two(int n) => n.toString().padLeft(2, '0');
 
-    final hour = date.hour % 12 == 0
-        ? 12
-        : date.hour % 12;
+    final hour = date.hour % 12 == 0 ? 12 : date.hour % 12;
 
-    final period =
-        date.hour >= 12 ? 'PM' : 'AM';
+    final period = date.hour >= 12 ? 'PM' : 'AM';
 
     return '${two(date.day)}/'
         '${two(date.month)}/${date.year}'
@@ -170,10 +162,9 @@ class _ActivityPageState extends State<ActivityPage> {
   Widget activityCard(
     Map<String, dynamic> event,
   ) {
-    final type =
-        event['eventType']?.toString() ?? '';
+    final type = event['eventType']?.toString() ?? '';
 
-    const color = Color(0xFF087F84);
+    final color = Theme.of(context).colorScheme.primary;
 
     return Card(
       elevation: 0,
@@ -187,20 +178,16 @@ class _ActivityPageState extends State<ActivityPage> {
           children: [
             CircleAvatar(
               radius: 25,
-              backgroundColor:
-                  color.withValues(alpha: 0.10),
+              backgroundColor: color.withValues(alpha: 0.10),
               child: Icon(
                 eventIcon(type),
                 color: color,
               ),
             ),
-
             const SizedBox(width: 14),
-
             Expanded(
               child: Column(
-                crossAxisAlignment:
-                    CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     eventLabel(type),
@@ -209,9 +196,7 @@ class _ActivityPageState extends State<ActivityPage> {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-
                   const SizedBox(height: 6),
-
                   Text(
                     formatTime(event['occurredAt']),
                     style: const TextStyle(
@@ -235,30 +220,23 @@ class _ActivityPageState extends State<ActivityPage> {
     return RefreshIndicator(
       onRefresh: load,
       child: ListView(
-        physics:
-            const AlwaysScrollableScrollPhysics(),
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(20),
         children: [
-          const Text(
+          Text(
             'Activity History',
             style: TextStyle(
               fontSize: 28,
               fontWeight: FontWeight.bold,
-              color: Color(0xFF163A48),
+              color: Theme.of(context).colorScheme.onSurface,
             ),
           ),
-
           const SizedBox(height: 8),
-
           const Text(
             'Recent activity from your account.',
           ),
-
           const SizedBox(height: 20),
-
-          if (loading)
-            const LinearProgressIndicator(),
-
+          if (loading) const LinearProgressIndicator(),
           if (error != null)
             Card(
               child: Padding(
@@ -270,11 +248,8 @@ class _ActivityPageState extends State<ActivityPage> {
                       color: Colors.red,
                       size: 32,
                     ),
-
                     const SizedBox(height: 12),
-
                     Text(error!),
-
                     TextButton(
                       onPressed: loading ? null : load,
                       child: const Text('Try again'),
@@ -283,10 +258,7 @@ class _ActivityPageState extends State<ActivityPage> {
                 ),
               ),
             ),
-
-          if (!loading &&
-              error == null &&
-              events.isEmpty)
+          if (!loading && error == null && events.isEmpty)
             const Card(
               child: Padding(
                 padding: EdgeInsets.all(24),
@@ -296,11 +268,8 @@ class _ActivityPageState extends State<ActivityPage> {
                 ),
               ),
             ),
-
           if (!loading && error == null)
-            for (final event in events)
-              activityCard(event),
-
+            for (final event in events) activityCard(event),
           if (events.isNotEmpty)
             const Padding(
               padding: EdgeInsets.only(top: 12),

@@ -79,11 +79,28 @@ public class SymptomAnalysisApi {
 
             String duration,
 
-            Boolean urgent
+            Boolean urgent, Integer durationValue, String durationUnit
 
     ) {}
 
     // ================= EDUCATIONAL INFORMATION =================
+
+    private static String canonical(String term) {
+        String name = AiAssistantService.normalize(term);
+        return switch (name) {
+            case "head ache", "head pain", "headach", "headaches", "headace", "headche" -> "headache";
+            case "high temperature", "feverish", "temperature high", "feaver", "fevr" -> "fever";
+            case "coughing", "dry cough", "wet cough", "chesty cough", "caugh", "coughs" -> "cough";
+            case "stuffy nose", "nose blocked", "congested nose" -> "blocked nose";
+            case "running nose", "runny noze", "rhinorrhea" -> "runny nose";
+            case "throat pain", "sorethroat", "sore throut" -> "sore throat";
+            case "dizzy", "feeling dizzy", "lightheaded", "light headed", "dizzyness" -> "dizziness";
+            case "tired", "very tired", "tiredness", "low energy", "exhaustion", "fatige" -> "fatigue";
+            case "feeling sick", "feeling nauseous", "nauseous", "nausia" -> "nausea";
+            case "stomach ache", "stomachache", "abdominal pain", "belly ache", "tummy pain" -> "stomach pain";
+            default -> name;
+        };
+    }
 
     private Map<String, Object> topic(
 
@@ -251,6 +268,15 @@ public class SymptomAnalysisApi {
 
                 : request.duration().trim();
 
+        if (request.durationValue() != null || request.durationUnit() != null) {
+            Integer count = request.durationValue();
+            String unit = request.durationUnit();
+            if (count == null || count < 1 || count > 999 || unit == null ||
+                    !List.of("minutes","hours","days","weeks","months").contains(unit)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Check the duration and unit.");
+            }
+            duration = count + " " + (count == 1 ? unit.substring(0,unit.length()-1) : unit);
+        }
         if (duration.isBlank() || duration.length() > 120) {
 
             throw new ResponseStatusException(
@@ -285,6 +311,8 @@ public class SymptomAnalysisApi {
 
         // ================= GET SELECTED SYMPTOMS =================
 
+        var normalizedSymptoms = new LinkedHashSet<String>();
+        boolean urgentLanguage = AiAssistantService.urgent(duration);
         for (String id :
                 new LinkedHashSet<>(request.symptomIds())) {
 
@@ -304,8 +332,7 @@ public class SymptomAnalysisApi {
                             SELECT
                                 symptom_name AS symptomName,
                                 severity,
-                                symptom_date AS symptomDate,
-                                notes,
+
                                 wants_help AS wantsHelp
                             FROM patient_symptoms
                             WHERE id = ?
@@ -331,57 +358,28 @@ public class SymptomAnalysisApi {
             String severity =
                     record.get("severity").toString();
 
-            String notes = String.valueOf(
-                    record.getOrDefault("notes", "")
-            );
-
-            symptomNames.add(symptom);
-
-            selected.add(Map.of(
-
-                    "symptomName", symptom,
-
-                    "severity", severity,
-
-                    "symptomDate",
-                    record.get("symptomDate").toString(),
-
-                    "notes",
-                    notes.length() > 160
-                            ? notes.substring(0, 160)
-                            : notes
-            ));
-
-            if ("SEVERE".equals(severity)) {
-
-                severeReported = true;
-            }
-
-            if (truth(record.get("wantsHelp"))) {
-
-                expressedConcern = true;
-            }
-
-            Map<String, Object> information =
-                    educationalTopic(symptom);
-
-            if (information == null) {
-
-                if (!unsupported.contains(symptom)) {
-
-                    unsupported.add(symptom);
+            urgentLanguage |= AiAssistantService.urgent(symptom);
+            severeReported |= "SEVERE".equals(severity);
+            expressedConcern |= truth(record.get("wantsHelp"));
+            for (String part : symptom.split("(?i)\\s*(?:[,;+&/]|\\band\\b|\\bwith\\b)\\s*")) {
+                String term = canonical(part);
+                if (term.isBlank() || !normalizedSymptoms.add(term)) continue;
+                var information = educationalTopic(term);
+                if (information == null) {
+                    unsupported.add(part.trim());
+                    symptomNames.add(part.trim());
+                } else {
+                    symptomNames.add(term);
+                    selected.add(Map.of("symptomName",term,"severity",severity));
+                    if (!topics.contains(information)) topics.add(information);
                 }
-
-            } else if (!topics.contains(information)) {
-
-                topics.add(information);
             }
         }
-        // ================= COMBINED SYMPTOM PATTERNS =================
-
-        List<String> normalizedSymptoms = symptomNames.stream()
-                .map(text -> text.trim().toLowerCase(Locale.ROOT))
-                .toList();
+        if (normalizedSymptoms.contains("headache") && normalizedSymptoms.contains("nausea")) {
+            topics.add(0, topic("Combined headache and nausea",
+                    "https://www.nhs.uk/conditions/migraine/",
+                    "Migraine can involve both symptoms. Other causes are possible."));
+        }
 
         boolean fever = normalizedSymptoms.contains("fever");
         boolean cough = normalizedSymptoms.contains("cough");
@@ -425,7 +423,7 @@ public class SymptomAnalysisApi {
 
         // ================= IMMEDIATE HELP =================
 
-        if (Boolean.TRUE.equals(request.urgent())) {
+        if (Boolean.TRUE.equals(request.urgent()) || urgentLanguage) {
 
             result.put("immediateHelpRequested", true);
 

@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'api.dart';
-
-const profileTeal = Color(0xFF087F84);
-const profileInk = Color(0xFF163A48);
+import 'phone_validation.dart';
 
 class ProfilePage extends StatefulWidget {
   final Api api;
@@ -199,8 +197,11 @@ class _ProfilePageState extends State<ProfilePage> {
 
   bool busy = false;
   bool loaded = false;
+  bool editing = false;
 
   String? error;
+
+  Map<String, dynamic> savedProfile = <String, dynamic>{};
 
   bool reminderSound = true;
   bool reminderVibration = true;
@@ -282,6 +283,7 @@ class _ProfilePageState extends State<ProfilePage> {
   // ================= LOAD PROFILE =================
 
   void applyProfile(Map<String, dynamic> response) {
+    savedProfile = Map<String, dynamic>.from(response);
     final personal = asMap(response['personal']);
     final lifestyle = asMap(response['lifestyle']);
     final preferences = asMap(response['preferences']);
@@ -361,7 +363,7 @@ class _ProfilePageState extends State<ProfilePage> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          error = e.toString();
+          error = userError(e);
           loaded = false;
         });
       }
@@ -498,11 +500,12 @@ class _ProfilePageState extends State<ProfilePage> {
 
       setState(() {
         applyProfile(asMap(response));
+        editing = false;
       });
 
       message('Health profile saved successfully.');
     } catch (e) {
-      message('Profile save failed: $e');
+      message('Profile save failed: ${userError(e)}');
     } finally {
       if (mounted) {
         setState(() => busy = false);
@@ -632,30 +635,24 @@ class _ProfilePageState extends State<ProfilePage> {
   ) {
     return Card(
       elevation: 0,
-      color: Colors.white,
-      margin: const EdgeInsets.only(bottom: 16),
+      color: Theme.of(context).colorScheme.surface,
+      margin: const EdgeInsets.only(bottom: 10),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
-        side: const BorderSide(
-          color: Color(0xFFD9E7E9),
-        ),
+        side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
       ),
       child: ExpansionTile(
         maintainState: true,
-        leading: Icon(icon, color: profileTeal),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 14),
+        leading: Icon(icon, color: Theme.of(context).colorScheme.primary),
         title: Text(
           title,
-          style: const TextStyle(
+          style: TextStyle(
             fontWeight: FontWeight.bold,
-            color: profileInk,
+            color: Theme.of(context).colorScheme.onSurface,
           ),
         ),
-        childrenPadding: const EdgeInsets.fromLTRB(
-          16,
-          8,
-          16,
-          16,
-        ),
+        childrenPadding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
         children: children,
       ),
     );
@@ -675,6 +672,9 @@ class _ProfilePageState extends State<ProfilePage> {
       contacts = readContacts(
         asMap(response)['emergencyContacts'],
       );
+      savedProfile['emergencyContacts'] = contacts
+          .map((contact) => Map<String, dynamic>.from(contact))
+          .toList();
     });
   }
 
@@ -707,7 +707,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
       message('Emergency contact saved.');
     } catch (e) {
-      message('Contact update failed: $e');
+      message('Contact update failed: ${userError(e)}');
     } finally {
       if (mounted) {
         setState(() => busy = false);
@@ -723,7 +723,7 @@ class _ProfilePageState extends State<ProfilePage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Remove contact?'),
+        title: Text('Remove contact?'),
         content: Text(
           'Remove ${contact['contactName']} '
           'from your emergency contacts?',
@@ -731,11 +731,11 @@ class _ProfilePageState extends State<ProfilePage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
+            child: Text('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Remove'),
+            child: Text('Remove'),
           ),
         ],
       ),
@@ -755,7 +755,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
       message('Emergency contact removed.');
     } catch (e) {
-      message('Unable to remove contact: $e');
+      message('Unable to remove contact: ${userError(e)}');
     } finally {
       if (mounted) {
         setState(() => busy = false);
@@ -773,7 +773,7 @@ class _ProfilePageState extends State<ProfilePage> {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFFF1F7F8),
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
@@ -781,18 +781,19 @@ class _ProfilePageState extends State<ProfilePage> {
         children: [
           Row(
             children: [
-              const CircleAvatar(
-                backgroundColor: Color(0xFFE2F2F1),
+              CircleAvatar(
+                backgroundColor:
+                    Theme.of(context).colorScheme.secondaryContainer,
                 child: Icon(
                   Icons.person_outline,
-                  color: profileTeal,
+                  color: Theme.of(context).colorScheme.primary,
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   contact['contactName'].toString(),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.bold,
                   ),
@@ -817,12 +818,12 @@ class _ProfilePageState extends State<ProfilePage> {
           Text(contact['relationship']?.toString() ?? ''),
           Text(contact['phoneNumber'].toString()),
           if (primary)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(top: 6),
               child: Text(
                 'Primary contact',
                 style: TextStyle(
-                  color: profileTeal,
+                  color: Theme.of(context).colorScheme.primary,
                   fontWeight: FontWeight.bold,
                 ),
               ),
@@ -830,6 +831,270 @@ class _ProfilePageState extends State<ProfilePage> {
         ],
       ),
     );
+  }
+
+  Widget summaryField(String label, String value) {
+    final trimmed = value.trim();
+    final lowerLabel = label.toLowerCase();
+    final icon = lowerLabel.contains('sleep')
+        ? Icons.bedtime_outlined
+        : lowerLabel.contains('wake') || lowerLabel.contains('bedtime')
+            ? Icons.schedule_outlined
+            : lowerLabel.contains('language')
+                ? Icons.translate_outlined
+                : lowerLabel.contains('allerg')
+                    ? Icons.warning_amber_outlined
+                    : lowerLabel.contains('medicine')
+                        ? Icons.medication_outlined
+                        : lowerLabel.contains('activity') ||
+                                lowerLabel.contains('routine')
+                            ? Icons.directions_walk_outlined
+                            : lowerLabel.contains('water')
+                                ? Icons.water_drop_outlined
+                                : lowerLabel.contains('diet') ||
+                                        lowerLabel.contains('food')
+                                    ? Icons.restaurant_outlined
+                                    : lowerLabel.contains('smok') ||
+                                            lowerLabel.contains('alcohol')
+                                        ? Icons.health_and_safety_outlined
+                                        : Icons.info_outline;
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CircleAvatar(
+            radius: 16,
+            backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+            child: Icon(
+              icon,
+              size: 17,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  softWrap: true,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  trimmed.isEmpty ? 'Not added' : trimmed,
+                  softWrap: true,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget lifestyleGrid() {
+    final fieldsToShow = <(String, String)>[
+      ('Typical sleep hours', fields['sleepHours']!.text),
+      ('Wake-up time', fields['wakeUpTime']!.text),
+      ('Bedtime', fields['bedtime']!.text),
+      for (final field in lifestyleFields) (field.$2, fields[field.$1]!.text),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 600
+            ? 3
+            : constraints.maxWidth >= 360
+                ? 2
+                : 1;
+        const gap = 8.0;
+        final itemWidth =
+            (constraints.maxWidth - gap * (columns - 1)) / columns;
+
+        return Wrap(
+          spacing: gap,
+          runSpacing: 2,
+          children: [
+            for (final field in fieldsToShow)
+              SizedBox(
+                width: itemWidth,
+                child: summaryField(field.$1, field.$2),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget buildSummary() {
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Text(
+          'My Health Profile',
+          style: TextStyle(
+            fontSize: 27,
+            fontWeight: FontWeight.bold,
+            color: Theme.of(context).colorScheme.onSurface,
+          ),
+        ),
+        const SizedBox(height: 6),
+        const Text('Review your saved profile information.'),
+        const SizedBox(height: 16),
+        if (busy) const LinearProgressIndicator(),
+        Align(
+          alignment: Alignment.centerRight,
+          child: FilledButton.icon(
+            onPressed: busy ? null : () => setState(() => editing = true),
+            icon: const Icon(Icons.edit_outlined),
+            label: const Text('Edit profile'),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.primary,
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              CircleAvatar(
+                radius: 25,
+                backgroundColor: Theme.of(context)
+                    .colorScheme
+                    .onPrimary
+                    .withValues(alpha: 0.24),
+                child: Icon(
+                  Icons.person_outline,
+                  size: 29,
+                  color: Theme.of(context).colorScheme.onPrimary,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name.isEmpty ? 'Patient account' : name,
+                      softWrap: true,
+                      style: TextStyle(
+                        fontSize: 21,
+                        fontWeight: FontWeight.bold,
+                        color: Theme.of(context).colorScheme.onPrimary,
+                      ),
+                    ),
+                    if (email.isNotEmpty)
+                      Text(
+                        email,
+                        softWrap: true,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onPrimary,
+                        ),
+                      ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Patient account',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        section(
+          'Personal information',
+          Icons.person_outline,
+          [
+            for (final field in personalFields.take(3))
+              summaryField(field.$2, fields[field.$1]!.text),
+          ],
+        ),
+        section(
+          'Medical information',
+          Icons.medical_services_outlined,
+          [
+            for (final field in personalFields.skip(3))
+              summaryField(field.$2, fields[field.$1]!.text),
+            const Text(
+              'This is information you have saved. It is not a diagnosis.',
+            ),
+          ],
+        ),
+        section(
+          'Lifestyle information',
+          Icons.self_improvement,
+          [lifestyleGrid()],
+        ),
+        section(
+          'Language and accessibility',
+          Icons.accessibility_new,
+          [
+            summaryField(
+                'Preferred language', fields['preferredLanguage']!.text),
+            summaryField('Reminder language', fields['reminderLanguage']!.text),
+            summaryField('Reminder sound', reminderSound ? 'On' : 'Off'),
+            summaryField(
+                'Reminder vibration', reminderVibration ? 'On' : 'Off'),
+            summaryField('Large text mode', largeTextMode ? 'On' : 'Off'),
+            summaryField(
+                'Simple interface mode', simpleInterfaceMode ? 'On' : 'Off'),
+            summaryField('Preferred time format',
+                timeFormat == '12H' ? '12-hour' : '24-hour'),
+          ],
+        ),
+        section(
+          'Emergency contacts',
+          Icons.contact_phone_outlined,
+          [
+            const Text(
+              'MediAI does not automatically call or message these contacts.',
+            ),
+            const SizedBox(height: 12),
+            for (final contact in contacts) contactCard(contact),
+            if (contacts.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(8),
+                child: Text('No emergency contacts added.'),
+              ),
+            OutlinedButton.icon(
+              onPressed: busy ? null : () => editContact(),
+              icon: const Icon(Icons.person_add_alt),
+              label: const Text('Add emergency contact'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+      ],
+    );
+  }
+
+  void cancelEditing() {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      applyProfile(savedProfile);
+      editing = false;
+    });
   }
 
   // ================= MAIN PROFILE INTERFACE =================
@@ -852,7 +1117,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     const SizedBox(height: 12),
                     FilledButton(
                       onPressed: loadProfile,
-                      child: const Text('Retry'),
+                      child: Text('Retry'),
                     ),
                   ],
                 ),
@@ -860,70 +1125,84 @@ class _ProfilePageState extends State<ProfilePage> {
       );
     }
 
+    if (!editing) return buildSummary();
+
     return Form(
       key: form,
       child: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          const Text(
+          Text(
             'My Health Profile',
             style: TextStyle(
               fontSize: 27,
               fontWeight: FontWeight.bold,
-              color: profileInk,
+              color: Theme.of(context).colorScheme.onSurface,
             ),
           ),
 
           const SizedBox(height: 6),
 
-          const Text(
+          Text(
             'Manage your personal information, '
             'health and lifestyle preferences.',
           ),
 
           const SizedBox(height: 16),
 
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: busy ? null : cancelEditing,
+              icon: const Icon(Icons.arrow_back),
+              label: const Text('Cancel editing'),
+            ),
+          ),
+
           if (busy) const LinearProgressIndicator(),
 
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: profileTeal,
+              color: Theme.of(context).colorScheme.primary,
               borderRadius: BorderRadius.circular(22),
             ),
             child: Column(
               children: [
-                const CircleAvatar(
+                CircleAvatar(
                   radius: 30,
-                  backgroundColor: Colors.white24,
+                  backgroundColor: Theme.of(context)
+                      .colorScheme
+                      .onPrimary
+                      .withValues(alpha: 0.24),
                   child: Icon(
                     Icons.person_outline,
                     size: 33,
-                    color: Colors.white,
+                    color: Theme.of(context).colorScheme.onPrimary,
                   ),
                 ),
                 const SizedBox(height: 12),
                 Text(
                   name,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 23,
                     fontWeight: FontWeight.bold,
-                    color: Colors.white,
+                    color: Theme.of(context).colorScheme.onPrimary,
                   ),
                 ),
                 Text(
                   email,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onPrimary,
                   ),
                 ),
                 const SizedBox(height: 8),
-                const Text(
+                Text(
                   'Patient account',
                   style: TextStyle(
-                    color: Colors.white,
+                    color: Theme.of(context).colorScheme.onPrimary,
                   ),
                 ),
               ],
@@ -932,11 +1211,11 @@ class _ProfilePageState extends State<ProfilePage> {
 
           const SizedBox(height: 20),
 
-          const Text(
+          Text(
             'All health details are optional. '
             'Choose an option or enter your own information.',
             style: TextStyle(
-              color: Color(0xFF526B73),
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
           ),
 
@@ -971,7 +1250,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   maxLength: field.$3,
                   lines: field.$4,
                 ),
-              const Text(
+              Text(
                 'Only enter medical information already '
                 'known to you. These options do not '
                 'provide a medical diagnosis.',
@@ -1028,7 +1307,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 maxLength: 40,
               ),
               SwitchListTile(
-                title: const Text('Reminder sound'),
+                title: Text('Reminder sound'),
                 secondary: const Icon(Icons.volume_up_outlined),
                 value: reminderSound,
                 onChanged: busy
@@ -1040,7 +1319,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       },
               ),
               SwitchListTile(
-                title: const Text('Reminder vibration'),
+                title: Text('Reminder vibration'),
                 secondary: const Icon(Icons.vibration),
                 value: reminderVibration,
                 onChanged: busy
@@ -1052,7 +1331,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       },
               ),
               SwitchListTile(
-                title: const Text('Large text mode'),
+                title: Text('Large text mode'),
                 secondary: const Icon(Icons.text_increase),
                 value: largeTextMode,
                 onChanged: busy
@@ -1064,7 +1343,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       },
               ),
               SwitchListTile(
-                title: const Text('Simple interface mode'),
+                title: Text('Simple interface mode'),
                 value: simpleInterfaceMode,
                 onChanged: busy
                     ? null
@@ -1075,7 +1354,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       },
               ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'Preferred time format',
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
@@ -1103,7 +1382,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       },
               ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'Preferences are saved for future '
                 'application-wide integration.',
               ),
@@ -1129,7 +1408,7 @@ class _ProfilePageState extends State<ProfilePage> {
             'Emergency contacts',
             Icons.contact_phone_outlined,
             [
-              const Text(
+              Text(
                 'Add a trusted contact who has agreed '
                 'to have their information stored. '
                 'MediAI does not automatically call '
@@ -1147,12 +1426,12 @@ class _ProfilePageState extends State<ProfilePage> {
               OutlinedButton.icon(
                 onPressed: busy ? null : () => editContact(),
                 icon: const Icon(Icons.person_add_alt),
-                label: const Text('Add emergency contact'),
+                label: Text('Add emergency contact'),
               ),
             ],
           ),
 
-          const Text(
+          Text(
             'Your health profile is private to your '
             'patient account. Use fictional information '
             'during prototype testing.',
@@ -1315,10 +1594,10 @@ class _ProfileChoiceFieldState extends State<ProfileChoiceField> {
           margin: const EdgeInsets.only(bottom: 18),
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: const Color(0xFFF7FAFA),
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: const Color(0xFFD9E7E9),
+              color: Theme.of(context).colorScheme.outlineVariant,
             ),
           ),
           child: Column(
@@ -1326,9 +1605,9 @@ class _ProfileChoiceFieldState extends State<ProfileChoiceField> {
             children: [
               Text(
                 widget.label,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 15,
-                  color: profileInk,
+                  color: Theme.of(context).colorScheme.onSurface,
                   fontWeight: FontWeight.bold,
                 ),
               ),
@@ -1336,7 +1615,7 @@ class _ProfileChoiceFieldState extends State<ProfileChoiceField> {
               const SizedBox(height: 10),
 
               if (widget.multiple) ...[
-                const Text(
+                Text(
                   'Select all that apply',
                   style: TextStyle(
                     fontSize: 12,
@@ -1347,7 +1626,7 @@ class _ProfileChoiceFieldState extends State<ProfileChoiceField> {
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     controlAffinity: ListTileControlAffinity.leading,
-                    activeColor: profileTeal,
+                    activeColor: Theme.of(context).colorScheme.primary,
                     title: Text(option),
                     value: selectedEntries.any(
                       (item) => sameValue(item, option),
@@ -1370,7 +1649,8 @@ class _ProfileChoiceFieldState extends State<ProfileChoiceField> {
                       ChoiceChip(
                         label: Text(option),
                         selected: currentOption == option,
-                        selectedColor: const Color(0xFFD0EEEB),
+                        selectedColor:
+                            Theme.of(context).colorScheme.secondaryContainer,
                         onSelected: !widget.enabled
                             ? null
                             : (selected) {
@@ -1382,7 +1662,7 @@ class _ProfileChoiceFieldState extends State<ProfileChoiceField> {
                               },
                       ),
                     ChoiceChip(
-                      label: const Text('Other'),
+                      label: Text('Other'),
                       selected: currentText.isNotEmpty && currentOption == null,
                       onSelected: !widget.enabled
                           ? null
@@ -1405,7 +1685,7 @@ class _ProfileChoiceFieldState extends State<ProfileChoiceField> {
                     child: DropdownButton<String>(
                       isExpanded: true,
                       value: dropdownValue,
-                      hint: const Text('Select an option'),
+                      hint: Text('Select an option'),
                       items: [
                         for (final option in widget.options)
                           DropdownMenuItem<String>(
@@ -1461,7 +1741,7 @@ class _ProfileChoiceFieldState extends State<ProfileChoiceField> {
               ),
 
               if (widget.multiple)
-                const Text(
+                Text(
                   'Add each custom item on a new line. '
                   'Selecting None clears other entries.',
                   style: TextStyle(
@@ -1544,11 +1824,21 @@ class _EmergencyContactDialogState extends State<EmergencyContactDialog> {
   void submit() {
     if (form.currentState?.validate() != true) return;
 
+    final normalizedPhone = normalizeEmergencyPhone(phone.text);
+    final normalizedAlternate = alternatePhone.text.trim().isEmpty
+        ? null
+        : normalizeEmergencyPhone(alternatePhone.text);
+    if (normalizedPhone == null ||
+        (alternatePhone.text.trim().isNotEmpty &&
+            normalizedAlternate == null)) {
+      return;
+    }
+
     Navigator.pop(context, {
       'contactName': contactName.text.trim(),
       'relationship': relationship.text.trim(),
-      'phoneNumber': phone.text.trim(),
-      'alternatePhone': alternatePhone.text.trim(),
+      'phoneNumber': normalizedPhone,
+      'alternatePhone': normalizedAlternate,
       'primaryContact': primaryContact,
     });
   }
@@ -1605,9 +1895,7 @@ class _EmergencyContactDialogState extends State<EmergencyContactDialog> {
                 labelText: 'Phone number',
                 border: OutlineInputBorder(),
               ),
-              validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Phone number is required'
-                  : null,
+              validator: emergencyPhoneError,
             ),
             const SizedBox(height: 8),
             TextFormField(
@@ -1618,9 +1906,10 @@ class _EmergencyContactDialogState extends State<EmergencyContactDialog> {
                 labelText: 'Alternate phone (optional)',
                 border: OutlineInputBorder(),
               ),
+              validator: (value) => emergencyPhoneError(value, optional: true),
             ),
             SwitchListTile(
-              title: const Text('Primary contact'),
+              title: Text('Primary contact'),
               value: primaryContact,
               onChanged: (value) {
                 setState(() => primaryContact = value);
@@ -1632,11 +1921,11 @@ class _EmergencyContactDialogState extends State<EmergencyContactDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: Text('Cancel'),
         ),
         FilledButton(
           onPressed: submit,
-          child: const Text('Save contact'),
+          child: Text('Save contact'),
         ),
       ],
     );

@@ -27,8 +27,15 @@ public class SecurityConfig {
  }
  @Bean PasswordEncoder passwordEncoder(){return new BCryptPasswordEncoder(12);}
  @Bean SecurityFilterChain chain(HttpSecurity http) throws Exception {
+  org.springframework.security.web.AuthenticationEntryPoint unauthorized = (request, response, failure) -> {
+   response.setStatus(401);
+   response.setHeader("WWW-Authenticate", "Bearer");
+   response.setContentType("application/json");
+   response.getWriter().write("{\"message\":\"Sign in again.\"}");
+  };
   return http.csrf(c->c.disable()).sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+   .exceptionHandling(e->e.authenticationEntryPoint(unauthorized))
    .authorizeHttpRequests(a->a.requestMatchers("/api/health","/api/auth/register","/api/auth/login").permitAll().anyRequest().authenticated())
-   .oauth2ResourceServer(o->o.jwt(j->{})).build();
+   .oauth2ResourceServer(o->o.authenticationEntryPoint(unauthorized).jwt(j->{})).build();
  }
 }
